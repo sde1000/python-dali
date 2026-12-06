@@ -161,7 +161,7 @@ The following response classes have been changed:
   ``OptionalNumericResponse``, since a response of NO is valid.
 
 - ``dali.device.general.QueryFeatureType`` now has response class
-  `NumericResponseMask`` since MASK is a valid response.
+  ``NumericResponseMask`` since MASK is a valid response.
 
 - ``dali.device.general.QueryNextFeatureType`` now has response class
   ``OptionalNumericResponse``, since a response of NO is valid.
