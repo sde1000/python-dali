@@ -1,4 +1,5 @@
 import pytest
+import typing
 from dali import address
 
 
@@ -47,6 +48,10 @@ def test_instance_ranges() -> None:
         address.InstanceNumber(32)
 
 
+# mypy will raise many comparison-overlap errors in this test, because
+# it can see that comparing different types will always result in
+# False. Suppress type checking errors in this test.
+@typing.no_type_check
 def test_address_equality() -> None:
     # Gear
     assert address.GearBroadcast() == address.GearBroadcast()
@@ -151,3 +156,47 @@ def test_value_assign_fails() -> None:
     it = address.InstanceType(0)
     with pytest.raises(AttributeError):
         it.value = 1  # type: ignore[misc]
+
+
+def test_address_abc() -> None:
+    with pytest.raises(TypeError):
+        address.Address()  # type: ignore[abstract]
+    with pytest.raises(TypeError):
+        address.GearAddress()  # type: ignore[abstract]
+    with pytest.raises(TypeError):
+        address.DeviceAddress()  # type: ignore[abstract]
+
+
+def test_address_slots() -> None:
+    with pytest.raises(AttributeError):
+        address.GearBroadcast().foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.DeviceBroadcast().foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.GearBroadcastUnaddressed().foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.DeviceBroadcastUnaddressed().foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.GearGroup(0).foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.DeviceGroup(0).foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.GearShort(0).foo = 1  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        address.DeviceShort(0).foo = 1  # type: ignore[attr-defined]
+
+
+def test_address_identity() -> None:
+    assert address.GearBroadcast() is address.GearBroadcast()
+    assert address.DeviceBroadcast() is address.DeviceBroadcast()
+    assert address.GearBroadcastUnaddressed() \
+        is address.GearBroadcastUnaddressed()
+    assert address.DeviceBroadcastUnaddressed() \
+        is address.DeviceBroadcastUnaddressed()
+    for gg in range(16):
+        assert address.GearGroup(gg) is address.GearGroup(gg)
+    for dg in range(32):
+        assert address.DeviceGroup(dg) is address.DeviceGroup(dg)
+    for short in range(64):
+        assert address.GearShort(short) is address.GearShort(short)
+        assert address.DeviceShort(short) is address.DeviceShort(short)

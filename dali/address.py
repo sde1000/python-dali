@@ -1,4 +1,4 @@
-"""Device addressing
+"""Addressing
 
 Addressing for control gear is described in IEC 62386-102 section 7.2.
 Forward frames can be addressed to one of 64 short addresses, one of
@@ -23,7 +23,8 @@ implemented in dali.device.general.
 
 from __future__ import annotations
 
-from typing import Optional, Final
+from typing import Optional
+from abc import ABC, abstractmethod
 from dali.frame import ForwardFrame
 from dali.exceptions import IncompatibleFrame
 
@@ -36,9 +37,10 @@ _bad_frame_length = IncompatibleFrame("Unsupported frame size")
 ###############################################################################
 
 
-class Address:
+class Address(ABC):
     """An address for one or more ballasts."""
 
+    __slots__ = ()
     required_frame_size: Optional[int] = None
     _addrtypes: list[type[Address]] = []
 
@@ -61,8 +63,9 @@ class Address:
                 return r
         return None
 
+    @abstractmethod
     def add_to_frame(self, f: ForwardFrame) -> None:
-        raise IncompatibleFrame("Cannot add unknown address to any frame")
+        ...
 
     def __str__(self) -> str:
         return "<no address>"
@@ -71,17 +74,27 @@ class Address:
 class GearAddress(Address):
     """Base class for control gear addresses"""
 
+    __slots__ = ()
     required_frame_size = 16
 
 
 class DeviceAddress(Address):
     """Base class for control device addresses"""
 
+    __slots__ = ()
     required_frame_size = 24
 
 
 class GearBroadcast(GearAddress):
     """All control gear connected to the network"""
+
+    __slots__ = ()
+    _instance = None
+
+    def __new__(cls) -> GearBroadcast:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[GearBroadcast]:
@@ -96,12 +109,6 @@ class GearBroadcast(GearAddress):
         else:
             raise _bad_frame_length
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, GearBroadcast)
-
-    def __hash__(self) -> int:
-        return 0
-
     def __str__(self) -> str:
         return "<broadcast (control gear)>"
 
@@ -113,6 +120,14 @@ Broadcast = GearBroadcast
 
 class DeviceBroadcast(DeviceAddress):
     """All control devices connected to the network"""
+
+    __slots__ = ()
+    _instance = None
+
+    def __new__(cls) -> DeviceBroadcast:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[DeviceBroadcast]:
@@ -127,12 +142,6 @@ class DeviceBroadcast(DeviceAddress):
         else:
             raise _bad_frame_length
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, DeviceBroadcast)
-
-    def __hash__(self) -> int:
-        return 0
-
     def __str__(self) -> str:
         return "<broadcast (control device)>"
 
@@ -142,6 +151,14 @@ class GearBroadcastUnaddressed(GearAddress):
 
     All control gear in the system that have no short address assigned.
     """
+
+    __slots__ = ()
+    _instance = None
+
+    def __new__(cls) -> GearBroadcastUnaddressed:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[GearBroadcastUnaddressed]:
@@ -155,12 +172,6 @@ class GearBroadcastUnaddressed(GearAddress):
             f[15:9] = 0x7E
         else:
             raise _bad_frame_length
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, GearBroadcastUnaddressed)
-
-    def __hash__(self) -> int:
-        return 0
 
     def __str__(self) -> str:
         return "<broadcast unaddressed (control gear)>"
@@ -178,6 +189,14 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
     All control devices in the system that have no short address assigned.
     """
 
+    __slots__ = ()
+    _instance = None
+
+    def __new__(cls) -> DeviceBroadcastUnaddressed:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[DeviceBroadcastUnaddressed]:
         if len(f) == 24:
@@ -191,12 +210,6 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
         else:
             raise _bad_frame_length
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, DeviceBroadcastUnaddressed)
-
-    def __hash__(self) -> int:
-        return 0
-
     def __str__(self) -> str:
         return "<broadcast unaddressed (control device)>"
 
@@ -204,12 +217,19 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
 class GearGroup(GearAddress):
     """All control gear that are members of the specified group"""
 
-    def __init__(self, group: int) -> None:
-        if not isinstance(group, int):
-            raise ValueError("group must be an integer")
-        if group < 0 or group > 15:
-            raise ValueError("group must be in the range 0..15")
-        self._group: Final = group
+    __slots__ = ("_group",)
+    _instances: dict[int, GearGroup] = {}
+    _group: int
+
+    def __new__(cls, group: int) -> GearGroup:
+        if group not in cls._instances:
+            if not isinstance(group, int):
+                raise ValueError("group must be an integer")
+            if group < 0 or group > 15:
+                raise ValueError("group must be in the range 0..15")
+            cls._instances[group] = super().__new__(cls)
+            cls._instances[group]._group = group
+        return cls._instances[group]
 
     @property
     def group(self) -> int:
@@ -229,12 +249,6 @@ class GearGroup(GearAddress):
         else:
             raise _bad_frame_length
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, GearGroup) and other.group == self.group
-
-    def __hash__(self) -> int:
-        return hash(self._group)
-
     def __str__(self) -> str:
         return f"<group (control gear) {self._group}>"
 
@@ -247,12 +261,19 @@ Group = GearGroup
 class DeviceGroup(DeviceAddress):
     """All control devices that are members of the specified group"""
 
-    def __init__(self, group: int) -> None:
-        if not isinstance(group, int):
-            raise ValueError("group must be an integer")
-        if group < 0 or group > 31:
-            raise ValueError("group must be in the range 0..31")
-        self._group: Final = group
+    __slots__ = ("_group",)
+    _instances: dict[int, DeviceGroup] = {}
+    _group: int
+
+    def __new__(cls, group: int) -> DeviceGroup:
+        if group not in cls._instances:
+            if not isinstance(group, int):
+                raise ValueError("group must be an integer")
+            if group < 0 or group > 31:
+                raise ValueError("group must be in the range 0..31")
+            cls._instances[group] = super().__new__(cls)
+            cls._instances[group]._group = group
+        return cls._instances[group]
 
     @property
     def group(self) -> int:
@@ -272,12 +293,6 @@ class DeviceGroup(DeviceAddress):
         else:
             raise _bad_frame_length
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, DeviceGroup) and other._group == self._group
-
-    def __hash__(self) -> int:
-        return hash(self._group)
-
     def __str__(self) -> str:
         return f"<group (control device) {self._group}>"
 
@@ -294,12 +309,19 @@ class GearShort(GearAddress):
     address.
     """
 
-    def __init__(self, address: int) -> None:
-        if not isinstance(address, int):
-            raise ValueError("address must be an integer")
-        if address < 0 or address > 63:
-            raise ValueError("address must be in the range 0..63")
-        self._address: Final = address
+    __slots__ = ("_address",)
+    _instances: dict[int, GearShort] = {}
+    _address: int
+
+    def __new__(cls, address: int) -> GearShort:
+        if address not in cls._instances:
+            if not isinstance(address, int):
+                raise ValueError("address must be an integer")
+            if address < 0 or address > 63:
+                raise ValueError("address must be in the range 0..63")
+            cls._instances[address] = super().__new__(cls)
+            cls._instances[address]._address = address
+        return cls._instances[address]
 
     @property
     def address(self) -> int:
@@ -318,12 +340,6 @@ class GearShort(GearAddress):
             f[14:9] = self._address
         else:
             raise _bad_frame_length
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, GearShort) and other._address == self._address
-
-    def __hash__(self) -> int:
-        return hash(self._address)
 
     def __str__(self) -> str:
         return f"<address (control gear) {self._address}>"
@@ -346,12 +362,19 @@ class DeviceShort(DeviceAddress):
     address.
     """
 
-    def __init__(self, address: int) -> None:
-        if not isinstance(address, int):
-            raise ValueError("address must be an integer")
-        if address < 0 or address > 63:
-            raise ValueError("address must be in the range 0..63")
-        self._address: Final = address
+    __slots__ = ("_address",)
+    _instances: dict[int, DeviceShort] = {}
+    _address: int
+
+    def __new__(cls, address: int) -> DeviceShort:
+        if address not in cls._instances:
+            if not isinstance(address, int):
+                raise ValueError("address must be an integer")
+            if address < 0 or address > 63:
+                raise ValueError("address must be in the range 0..63")
+            cls._instances[address] = super().__new__(cls)
+            cls._instances[address]._address = address
+        return cls._instances[address]
 
     @property
     def address(self) -> int:
@@ -370,13 +393,6 @@ class DeviceShort(DeviceAddress):
             f[22:17] = self._address
         else:
             raise _bad_frame_length
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, DeviceShort) \
-            and other._address == self._address
-
-    def __hash__(self) -> int:
-        return hash(self._address)
 
     def __str__(self) -> str:
         return f"<address (control device) {self._address}>"
