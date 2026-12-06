@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from typing import Optional
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from dali.frame import ForwardFrame
 from dali.exceptions import IncompatibleFrame
 
@@ -38,15 +39,19 @@ _bad_frame_length = IncompatibleFrame("Unsupported frame size")
 
 
 class Address(ABC):
-    """An address for one or more ballasts."""
+    """An address for one or more bus units."""
 
     __slots__ = ()
-    required_frame_size: Optional[int] = None
-    _addrtypes: list[type[Address]] = []
+    supported_frame_sizes: set[int] = set()
+    _addrtypes: dict[int, list[type[Address]]] = defaultdict(list)
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
-        cls._addrtypes.append(cls)
+        if hasattr(cls, "__abstractmethods__") and cls.__abstractmethods__:
+            # Don't register abstract subclasses
+            return None
+        for fs in cls.supported_frame_sizes:
+            cls._addrtypes[fs].append(cls)
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[Address]:
@@ -57,7 +62,7 @@ class Address(ABC):
         """
         if cls != Address:
             return None
-        for at in cls._addrtypes:
+        for at in cls._addrtypes[len(f)]:
             r = at.from_frame(f)
             if r:
                 return r
@@ -75,14 +80,14 @@ class GearAddress(Address):
     """Base class for control gear addresses"""
 
     __slots__ = ()
-    required_frame_size = 16
+    supported_frame_sizes = {16}
 
 
 class DeviceAddress(Address):
     """Base class for control device addresses"""
 
     __slots__ = ()
-    required_frame_size = 24
+    supported_frame_sizes = {24}
 
 
 class GearBroadcast(GearAddress):
