@@ -412,131 +412,211 @@ from_frame = Address.from_frame
 
 
 class Instance:
-    _value = -1
+    __slots__ = ("_byte",)
+    _instances: dict[int, Instance] = {}
+    _byte: int
 
-    def __init__(self) -> None:
-        raise NotImplementedError
-
-    @property
-    def value(self) -> int:
-        if self._value == -1:
-            raise NotImplementedError
-        return self._value
+    def __new__(cls, value: int) -> Instance:
+        if cls == Instance:
+            raise TypeError("Instance is an abstract base class")
+        if value not in cls._instances:
+            cls._instances[value] = super().__new__(cls)
+            cls._instances[value]._byte = value
+        return cls._instances[value]
 
     def add_to_frame(self, f: ForwardFrame) -> None:
-        raise NotImplementedError
-
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, self.__class__):
-            if hasattr(self, "_value") and hasattr(other, "_value"):
-                if self._value == other._value:
-                    return True
-        return False
-
-    def __hash__(self) -> int:
-        return hash(self._value)
+        if len(f) != 24:
+            raise _bad_frame_length
+        f[15:8] = self._byte
 
 
 class ReservedInstance(Instance):
-    """A reserved instance byte."""
+    """A reserved instance byte
 
-    def __init__(self, value: int) -> None:
-        self._value = value
+    The following bit patterns are reserved (see Part 103 Table 2):
+     - 010xxxxx
+     - 1110xxxx
+     - 11110xxx
+     - 111110xx
+    """
+    __slots__ = ()
 
-    def add_to_frame(self, f: ForwardFrame) -> None:
-        if len(f) != 24:
-            raise _bad_frame_length
-        f[15:8] = self._value
+    def __new__(cls, value: int) -> ReservedInstance:
+        ok = (value & 0b11100000 == 0b01000000
+              or value & 0b11110000 == 0b11100000
+              or value & 0b11111000 == 0b11110000
+              or value & 0b11111100 == 0b11111000)
+        if not ok:
+            raise ValueError(f"value 0x{value:02x} is not reserved")
+        if value not in cls._instances:
+            super().__new__(cls, value)
+        inst = cls._instances[value]
+        assert isinstance(inst, ReservedInstance)
+        return inst
+
+    @property
+    def value(self) -> int:
+        return self._byte
 
     def __str__(self) -> str:
-        return "ReservedInstance({:02x})".format(self._value)
+        return f"ReservedInstance({self._byte:02x})"
 
 
 class _AddressedInstance(Instance):
+    """An addressed instance byte
+
+    One of the instance byte patterns that includes a number in bits 12:8
+
+    Subclasses define _flags as the value for the instance byte when
+    the number in bits 12:8 is zero.
+    """
     _flags = -1
+    __slots__ = ()
 
-    def __init__(self, value: int) -> None:
-        if not isinstance(value, int):
-            raise ValueError("value must be an integer")
-        if value < 0 or value > 31:
-            raise ValueError("value must be in the range 0..31")
-        self._value = value
+    def __new__(cls, value: int) -> _AddressedInstance:
+        b = value | cls._flags
+        if b not in cls._instances:
+            if cls._flags == -1:
+                raise TypeError("_AddressedInstance is an abstract base class")
+            if not isinstance(value, int):
+                raise ValueError("value must be an integer")
+            if value < 0 or value > 31:
+                raise ValueError("value must be in the range 0..31")
+            super().__new__(cls, b)
+        inst = cls._instances[b]
+        assert isinstance(inst, _AddressedInstance)
+        return inst
 
-    def add_to_frame(self, f: ForwardFrame) -> None:
-        if self._flags == -1:
-            raise NotImplementedError
-        if len(f) != 24:
-            raise _bad_frame_length
-        f[15:8] = self._flags | self._value
+    @property
+    def value(self) -> int:
+        return self._byte & 0x1f
 
     def __str__(self) -> str:
-        return "{}({})".format(self.__class__.__name__, self._value)
+        return f"{self.__class__.__name__}({self.value})"
 
 
 class _UnaddressedInstance(Instance):
+    """A broadcast instance byte
+
+    Four types of broadcast are defined. Subclasses define _val as the
+    value for the instance byte.
+    """
     _val = -1
+    __slots__ = ()
 
-    def __init__(self) -> None:
-        # Do not call superclass __init__()!
-        pass
-
-    def add_to_frame(self, f: ForwardFrame) -> None:
-        if self._val == -1:
-            raise NotImplementedError
-        if len(f) != 24:
-            raise _bad_frame_length
-        f[15:8] = self._val
+    def __new__(cls) -> _UnaddressedInstance:
+        if cls._val not in cls._instances:
+            if cls._val == -1:
+                raise TypeError(
+                    "_UnaddressedInstance is an abstract base class")
+            super().__new__(cls, cls._val)
+        inst = cls._instances[cls._val]
+        assert isinstance(inst, _UnaddressedInstance)
+        return inst
 
     def __str__(self) -> str:
         return "{}()".format(self.__class__.__name__)
 
 
 class InstanceNumber(_AddressedInstance):
+    """Instance number
+
+    When used with a device command, addresses a particular instance
+    number within the device or devices.
+
+    When used with an event message using scheme 0 or 2, indicates the
+    instance number the event is from.
+    """
     _flags = 0x00
+    __slots__ = ()
 
 
 class InstanceGroup(_AddressedInstance):
+    """Instance group
+
+    When used with a device command, addresses instances within the
+    device(s) that are members of the indicated instance
+    group. (Instances can be members of up to three instance groups:
+    one primary and up to two additional groups.)
+
+    When used with an event message using scheme 4, indicates the
+    primary instance group of the instance that the event is from.
+    """
     _flags = 0x80
+    __slots__ = ()
 
 
 class InstanceType(_AddressedInstance):
+    """Instance type
+
+    When used with a device command, addresses instances within the
+    device(s) that have the indicated type. Instance types 1..31 are
+    described in IEC 62386 parts 301 to 331.
+
+    When used with an event message using scheme 0, 1, 3 or 4,
+    indicates the type of instance the event is from.
+    """
     _flags = 0xC0
+    __slots__ = ()
 
 
 class FeatureInstanceNumber(_AddressedInstance):
+    """Feature on instance number level
+    """
     _flags = 0x20
+    __slots__ = ()
 
 
 class FeatureInstanceGroup(_AddressedInstance):
+    """Feature on instance group level
+    """
     _flags = 0xA0
+    __slots__ = ()
 
 
 class FeatureInstanceType(_AddressedInstance):
+    """Feature on instance type level
+    """
     _flags = 0x60
+    __slots__ = ()
 
 
 class FeatureInstanceBroadcast(_UnaddressedInstance):
+    """Feature on instance broadcast level
+    """
     _val = 0xFD
+    __slots__ = ()
 
 
 class InstanceBroadcast(_UnaddressedInstance):
+    """Instance broadcast
+    """
     _val = 0xFF
+    __slots__ = ()
 
 
 class FeatureDevice(_UnaddressedInstance):
+    """Feature on device level
+    """
     _val = 0xFC
+    __slots__ = ()
 
 
 class Device(_UnaddressedInstance):
+    """Device
+    """
     _val = 0xFE
+    __slots__ = ()
 
 
 def instance_from_frame(f: ForwardFrame) -> Optional[Instance]:
     if len(f) != 24 or f[16] != 1:
         return None
+    b = f[15:8]
+    if b in Instance._instances:
+        return Instance._instances[b]
     flags = f[15:13]
     p = f[12:8]
-    b = f[15:8]
     if flags == 0:
         return InstanceNumber(p)
     elif flags == 4:

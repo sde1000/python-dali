@@ -1,6 +1,6 @@
 import pytest
 import typing
-from dali import address
+from dali import address, frame
 
 
 def test_gearshort_range() -> None:
@@ -82,6 +82,7 @@ def test_address_equality() -> None:
     assert address.GearGroup(0) != address.DeviceShort(0)
 
 
+@typing.no_type_check
 def test_instance_equality() -> None:
     assert address.InstanceNumber(0) == address.InstanceNumber(0)
     assert address.InstanceNumber(0) != address.InstanceNumber(1)
@@ -200,3 +201,47 @@ def test_address_identity() -> None:
     for short in range(64):
         assert address.GearShort(short) is address.GearShort(short)
         assert address.DeviceShort(short) is address.DeviceShort(short)
+
+
+def test_instance_roundtrip() -> None:
+    seen: set[type[address.Instance]] = set()
+    for ib in range(256):
+        inst = address.instance_from_frame(frame.ForwardFrame(24, (1, ib, 0)))
+        assert inst is not None
+        seen.add(inst.__class__)
+        test = frame.ForwardFrame(24)
+        inst.add_to_frame(test)
+        assert test[15:8] == ib
+    assert len(seen) == 11
+
+
+def test_instance_value() -> None:
+    for num in range(32):
+        assert address.InstanceType(num).value == num
+
+
+def test_instance_identity() -> None:
+    for num in range(32):
+        assert address.InstanceNumber(num) is address.InstanceNumber(num)
+        assert address.InstanceGroup(num) is address.InstanceGroup(num)
+        assert address.InstanceType(num) is address.InstanceType(num)
+        assert address.FeatureInstanceNumber(num) \
+            is address.FeatureInstanceNumber(num)
+        assert address.FeatureInstanceGroup(num) \
+            is address.FeatureInstanceGroup(num)
+        assert address.FeatureInstanceType(num) \
+            is address.FeatureInstanceType(num)
+    assert address.FeatureInstanceBroadcast() \
+        is address.FeatureInstanceBroadcast()
+    assert address.InstanceBroadcast() is address.InstanceBroadcast()
+    assert address.FeatureDevice() is address.FeatureDevice()
+    assert address.Device() is address.Device()
+
+
+def test_instance_abc() -> None:
+    with pytest.raises(TypeError):
+        address.Instance(0)
+    with pytest.raises(TypeError):
+        address._AddressedInstance(0)
+    with pytest.raises(TypeError):
+        address._UnaddressedInstance()
