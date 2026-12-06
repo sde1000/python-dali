@@ -23,7 +23,7 @@ implemented in dali.device.general.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Final
 from dali.frame import ForwardFrame
 from dali.exceptions import IncompatibleFrame
 
@@ -99,6 +99,9 @@ class GearBroadcast(GearAddress):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, GearBroadcast)
 
+    def __hash__(self) -> int:
+        return 0
+
     def __str__(self) -> str:
         return "<broadcast (control gear)>"
 
@@ -127,6 +130,9 @@ class DeviceBroadcast(DeviceAddress):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, DeviceBroadcast)
 
+    def __hash__(self) -> int:
+        return 0
+
     def __str__(self) -> str:
         return "<broadcast (control device)>"
 
@@ -152,6 +158,9 @@ class GearBroadcastUnaddressed(GearAddress):
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, GearBroadcastUnaddressed)
+
+    def __hash__(self) -> int:
+        return 0
 
     def __str__(self) -> str:
         return "<broadcast unaddressed (control gear)>"
@@ -185,6 +194,9 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, DeviceBroadcastUnaddressed)
 
+    def __hash__(self) -> int:
+        return 0
+
     def __str__(self) -> str:
         return "<broadcast unaddressed (control device)>"
 
@@ -197,7 +209,11 @@ class GearGroup(GearAddress):
             raise ValueError("group must be an integer")
         if group < 0 or group > 15:
             raise ValueError("group must be in the range 0..15")
-        self.group = group
+        self._group: Final = group
+
+    @property
+    def group(self) -> int:
+        return self._group
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[GearGroup]:
@@ -209,15 +225,18 @@ class GearGroup(GearAddress):
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 16:
             f[15:13] = 0x4
-            f[12:9] = self.group
+            f[12:9] = self._group
         else:
             raise _bad_frame_length
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, GearGroup) and other.group == self.group
 
+    def __hash__(self) -> int:
+        return hash(self._group)
+
     def __str__(self) -> str:
-        return f"<group (control gear) {self.group}>"
+        return f"<group (control gear) {self._group}>"
 
 
 # Group alias provided for legacy purposes, new code should avoid ambiguity
@@ -233,7 +252,11 @@ class DeviceGroup(DeviceAddress):
             raise ValueError("group must be an integer")
         if group < 0 or group > 31:
             raise ValueError("group must be in the range 0..31")
-        self.group = group
+        self._group: Final = group
+
+    @property
+    def group(self) -> int:
+        return self._group
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[DeviceGroup]:
@@ -245,15 +268,18 @@ class DeviceGroup(DeviceAddress):
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 24:
             f[23:22] = 0x2
-            f[21:17] = self.group
+            f[21:17] = self._group
         else:
             raise _bad_frame_length
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, DeviceGroup) and other.group == self.group
+        return isinstance(other, DeviceGroup) and other._group == self._group
+
+    def __hash__(self) -> int:
+        return hash(self._group)
 
     def __str__(self) -> str:
-        return f"<group (control device) {self.group}>"
+        return f"<group (control device) {self._group}>"
 
 
 class GearShort(GearAddress):
@@ -273,7 +299,11 @@ class GearShort(GearAddress):
             raise ValueError("address must be an integer")
         if address < 0 or address > 63:
             raise ValueError("address must be in the range 0..63")
-        self.address = address
+        self._address: Final = address
+
+    @property
+    def address(self) -> int:
+        return self._address
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[GearAddress]:
@@ -285,15 +315,18 @@ class GearShort(GearAddress):
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 16:
             f[15] = False
-            f[14:9] = self.address
+            f[14:9] = self._address
         else:
             raise _bad_frame_length
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, GearShort) and other.address == self.address
+        return isinstance(other, GearShort) and other._address == self._address
+
+    def __hash__(self) -> int:
+        return hash(self._address)
 
     def __str__(self) -> str:
-        return f"<address (control gear) {self.address}>"
+        return f"<address (control gear) {self._address}>"
 
 
 # Short alias provided for legacy purposes, new code should avoid ambiguity
@@ -318,7 +351,11 @@ class DeviceShort(DeviceAddress):
             raise ValueError("address must be an integer")
         if address < 0 or address > 63:
             raise ValueError("address must be in the range 0..63")
-        self.address = address
+        self._address: Final = address
+
+    @property
+    def address(self) -> int:
+        return self._address
 
     @classmethod
     def from_frame(cls, f: ForwardFrame) -> Optional[DeviceShort]:
@@ -330,15 +367,19 @@ class DeviceShort(DeviceAddress):
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 24:
             f[23] = False
-            f[22:17] = self.address
+            f[22:17] = self._address
         else:
             raise _bad_frame_length
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, DeviceShort) and other.address == self.address
+        return isinstance(other, DeviceShort) \
+            and other._address == self._address
+
+    def __hash__(self) -> int:
+        return hash(self._address)
 
     def __str__(self) -> str:
-        return f"<address (control device) {self.address}>"
+        return f"<address (control device) {self._address}>"
 
 
 from_frame = Address.from_frame
@@ -370,6 +411,9 @@ class Instance:
                 if self._value == other._value:
                     return True
         return False
+
+    def __hash__(self) -> int:
+        return hash(self._value)
 
 
 class ReservedInstance(Instance):

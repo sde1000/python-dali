@@ -1,0 +1,153 @@
+import pytest
+from dali import address
+
+
+def test_gearshort_range() -> None:
+    address.GearShort(0)
+    address.GearShort(63)
+    with pytest.raises(ValueError):
+        address.GearShort(-1)
+    with pytest.raises(ValueError):
+        address.GearShort(64)
+
+
+def test_geargroup_range() -> None:
+    address.GearGroup(0)
+    address.GearGroup(15)
+    with pytest.raises(ValueError):
+        address.GearGroup(-1)
+    with pytest.raises(ValueError):
+        address.GearGroup(16)
+
+
+def test_deviceshort_range() -> None:
+    address.DeviceShort(0)
+    address.DeviceShort(63)
+    with pytest.raises(ValueError):
+        address.DeviceShort(-1)
+    with pytest.raises(ValueError):
+        address.DeviceShort(64)
+
+
+def test_devicegroup_range() -> None:
+    address.DeviceGroup(0)
+    address.DeviceGroup(31)
+    with pytest.raises(ValueError):
+        address.DeviceGroup(-1)
+    with pytest.raises(ValueError):
+        address.DeviceGroup(32)
+
+
+def test_instance_ranges() -> None:
+    address.InstanceNumber(0)
+    address.InstanceNumber(31)
+    with pytest.raises(ValueError):
+        address.InstanceNumber(-1)
+    with pytest.raises(ValueError):
+        address.InstanceNumber(32)
+
+
+def test_address_equality() -> None:
+    # Gear
+    assert address.GearBroadcast() == address.GearBroadcast()
+    assert address.GearBroadcastUnaddressed() \
+        == address.GearBroadcastUnaddressed()
+    assert address.GearBroadcast() != address.GearBroadcastUnaddressed()
+    assert address.GearShort(0) == address.GearShort(0)
+    assert address.GearShort(0) != address.GearShort(1)
+    assert address.GearGroup(0) == address.GearGroup(0)
+    assert address.GearGroup(0) != address.GearGroup(1)
+    assert address.GearShort(0) != address.GearGroup(0)
+
+    # Devices
+    assert address.DeviceBroadcast() == address.DeviceBroadcast()
+    assert address.DeviceBroadcastUnaddressed() \
+        == address.DeviceBroadcastUnaddressed()
+    assert address.DeviceBroadcast() != address.DeviceBroadcastUnaddressed()
+    assert address.DeviceShort(0) == address.DeviceShort(0)
+    assert address.DeviceShort(0) != address.DeviceShort(1)
+    assert address.DeviceGroup(0) == address.DeviceGroup(0)
+    assert address.DeviceGroup(0) != address.DeviceGroup(1)
+    assert address.DeviceShort(0) != address.DeviceGroup(0)
+
+    # Cross
+    assert address.GearShort(0) != address.DeviceShort(0)
+    assert address.GearGroup(0) != address.DeviceGroup(0)
+    assert address.GearShort(0) != address.DeviceGroup(0)
+    assert address.GearGroup(0) != address.DeviceShort(0)
+
+
+def test_instance_equality() -> None:
+    assert address.InstanceNumber(0) == address.InstanceNumber(0)
+    assert address.InstanceNumber(0) != address.InstanceNumber(1)
+    assert address.InstanceGroup(0) == address.InstanceGroup(0)
+    assert address.InstanceGroup(0) != address.InstanceNumber(0)
+    # InstanceType, FeatureInstanceNumber, FeatureInstanceGroup and
+    # FeatureInstanceType are implemented the same way — not worth
+    # testing separately, and the "cross" tests would be huge!
+    assert address.InstanceBroadcast() == address.InstanceBroadcast()
+    assert address.InstanceBroadcast() != address.FeatureInstanceBroadcast()
+
+
+def test_address_hashability() -> None:
+    s: set[address.Address] = set()
+
+    s.add(address.GearBroadcast())
+    s.add(address.GearBroadcastUnaddressed())
+    s.add(address.GearBroadcast())
+    s.add(address.GearBroadcastUnaddressed())
+    s.add(address.GearShort(0))
+    s.add(address.GearGroup(0))
+    s.add(address.GearShort(1))
+    s.add(address.GearGroup(1))
+    s.add(address.GearShort(0))
+    s.add(address.GearGroup(0))
+
+    s.add(address.DeviceBroadcast())
+    s.add(address.DeviceBroadcastUnaddressed())
+    s.add(address.DeviceBroadcast())
+    s.add(address.DeviceBroadcastUnaddressed())
+    s.add(address.DeviceShort(0))
+    s.add(address.DeviceGroup(0))
+    s.add(address.DeviceShort(1))
+    s.add(address.DeviceGroup(1))
+    s.add(address.DeviceShort(0))
+    s.add(address.DeviceGroup(0))
+
+    assert len(s) == 12
+
+
+def test_instance_hashability() -> None:
+    s: set[address.Instance] = set()
+    s.add(address.InstanceBroadcast())
+    s.add(address.FeatureInstanceBroadcast())
+    s.add(address.InstanceBroadcast())
+    s.add(address.FeatureInstanceBroadcast())
+    s.add(address.InstanceNumber(0))
+    s.add(address.InstanceNumber(1))
+    s.add(address.InstanceNumber(0))
+    s.add(address.InstanceNumber(1))
+    s.add(address.InstanceType(0))
+    s.add(address.InstanceType(1))
+    s.add(address.InstanceType(0))
+    s.add(address.InstanceType(1))
+
+    assert len(s) == 6
+
+
+def test_value_assign_fails() -> None:
+    gs = address.GearShort(0)
+    with pytest.raises(AttributeError):
+        gs.address = 1  # type: ignore[misc]
+    gg = address.GearGroup(0)
+    with pytest.raises(AttributeError):
+        gg.group = 1  # type: ignore[misc]
+    ds = address.DeviceShort(0)
+    with pytest.raises(AttributeError):
+        ds.address = 1  # type: ignore[misc]
+    dg = address.DeviceGroup(0)
+    with pytest.raises(AttributeError):
+        dg.group = 1  # type: ignore[misc]
+    it = address.InstanceType(0)
+    with pytest.raises(AttributeError):
+        it.value = 1  # type: ignore[misc]

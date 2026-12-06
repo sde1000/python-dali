@@ -24,6 +24,9 @@ Highlights
   it isn't included in the type annotations, and if you do it a
   DeprecationWarning will be issued.
 
+- ``address.Address`` and ``address.Instance`` instances can now be
+  used in sets, and as keys in dictionaries.
+
 - Device drivers and their tests are no longer included; they have
   been moved to `dali-drivers`_.
 
