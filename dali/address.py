@@ -19,6 +19,14 @@ command frames can also be addressed to features.
 Addressing for event messages is described in IEC 62386-103 section
 7.2.2.  Decoding of event messages is not implemented here; it is
 implemented in dali.device.general.
+
+Addressing for firmware transfer is described in IEC 62386-105
+section 7.2.  Command frames are 32 bits long and carry their
+destination in the most significant byte; they can be addressed to
+one of 64 short addresses, to all bus units, or to all bus units that
+do not have a short address assigned, in either the control gear or
+the control device address space.  There are no group addresses.  See
+dali.firmware.
 """
 
 from __future__ import annotations
@@ -78,14 +86,26 @@ class Address(ABC):
 
 
 class GearAddress(Address):
-    """Base class for control gear addresses"""
+    """Base class for control gear addresses
+
+    Control gear is addressed in the 16-bit forward frames of part
+    102, and - for short addressing and the two broadcasts - in the
+    32-bit firmware transfer frames of part 105.  See dali.firmware
+    for the part 105 frame layout.
+    """
 
     __slots__ = ()
     supported_frame_sizes = {16}
 
 
 class DeviceAddress(Address):
-    """Base class for control device addresses"""
+    """Base class for control device addresses
+
+    Control devices are addressed in the 24-bit forward frames of
+    part 103, and - for short addressing and the two broadcasts - in
+    the 32-bit firmware transfer frames of part 105.  See
+    dali.firmware for the part 105 frame layout.
+    """
 
     __slots__ = ()
     supported_frame_sizes = {24}
@@ -95,6 +115,7 @@ class GearBroadcast(GearAddress):
     """All control gear connected to the network"""
 
     __slots__ = ()
+    supported_frame_sizes = {16, 32}
     _instance = None
 
     def __new__(cls) -> GearBroadcast:
@@ -107,11 +128,17 @@ class GearBroadcast(GearAddress):
         if len(f) == 16:
             if f[15:9] == 0x7F:
                 return cls()
+        elif len(f) == 32:
+            if f[31:25] == 0x7F and not f[24]:
+                return cls()
         return None
 
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 16:
             f[15:9] = 0x7F
+        elif len(f) == 32:
+            f[31:25] = 0x7F
+            f[24] = False
         else:
             raise _bad_frame_length
 
@@ -128,6 +155,7 @@ class DeviceBroadcast(DeviceAddress):
     """All control devices connected to the network"""
 
     __slots__ = ()
+    supported_frame_sizes = {24, 32}
     _instance = None
 
     def __new__(cls) -> DeviceBroadcast:
@@ -140,11 +168,17 @@ class DeviceBroadcast(DeviceAddress):
         if len(f) == 24:
             if f[16] and f[23:17] == 0x7F:
                 return cls()
+        elif len(f) == 32:
+            if f[31:25] == 0x7F and f[24]:
+                return cls()
         return None
 
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 24:
             f[23:17] = 0x7F
+        elif len(f) == 32:
+            f[31:25] = 0x7F
+            f[24] = True
         else:
             raise _bad_frame_length
 
@@ -159,6 +193,7 @@ class GearBroadcastUnaddressed(GearAddress):
     """
 
     __slots__ = ()
+    supported_frame_sizes = {16, 32}
     _instance = None
 
     def __new__(cls) -> GearBroadcastUnaddressed:
@@ -171,11 +206,17 @@ class GearBroadcastUnaddressed(GearAddress):
         if len(f) == 16:
             if f[15:9] == 0x7E:
                 return cls()
+        elif len(f) == 32:
+            if f[31:25] == 0x7E and not f[24]:
+                return cls()
         return None
 
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 16:
             f[15:9] = 0x7E
+        elif len(f) == 32:
+            f[31:25] = 0x7E
+            f[24] = False
         else:
             raise _bad_frame_length
 
@@ -196,6 +237,7 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
     """
 
     __slots__ = ()
+    supported_frame_sizes = {24, 32}
     _instance = None
 
     def __new__(cls) -> DeviceBroadcastUnaddressed:
@@ -208,11 +250,17 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
         if len(f) == 24:
             if f[16] and f[23:17] == 0x7E:
                 return cls()
+        elif len(f) == 32:
+            if f[31:25] == 0x7E and f[24]:
+                return cls()
         return None
 
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 24:
             f[23:17] = 0x7E
+        elif len(f) == 32:
+            f[31:25] = 0x7E
+            f[24] = True
         else:
             raise _bad_frame_length
 
@@ -319,6 +367,7 @@ class GearShort(GearAddress):
 
     __slots__ = ("_address",)
     __match_args__ = ("address",)
+    supported_frame_sizes = {16, 32}
     _instances: dict[int, GearShort] = {}
     _address: int
 
@@ -341,12 +390,19 @@ class GearShort(GearAddress):
         if len(f) == 16:
             if not f[15]:
                 return cls(f[14:9])
+        elif len(f) == 32:
+            if not f[31] and not f[24]:
+                return cls(f[30:25])
         return None
 
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 16:
             f[15] = False
             f[14:9] = self._address
+        elif len(f) == 32:
+            f[31] = False
+            f[30:25] = self._address
+            f[24] = False
         else:
             raise _bad_frame_length
 
@@ -373,6 +429,7 @@ class DeviceShort(DeviceAddress):
 
     __slots__ = ("_address",)
     __match_args__ = ("address",)
+    supported_frame_sizes = {24, 32}
     _instances: dict[int, DeviceShort] = {}
     _address: int
 
@@ -395,12 +452,19 @@ class DeviceShort(DeviceAddress):
         if len(f) == 24:
             if f[16] and not f[23]:
                 return cls(f[22:17])
+        elif len(f) == 32:
+            if not f[31] and f[24]:
+                return cls(f[30:25])
         return None
 
     def add_to_frame(self, f: ForwardFrame) -> None:
         if len(f) == 24:
             f[23] = False
             f[22:17] = self._address
+        elif len(f) == 32:
+            f[31] = False
+            f[30:25] = self._address
+            f[24] = True
         else:
             raise _bad_frame_length
 
