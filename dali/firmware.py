@@ -353,11 +353,17 @@ class CancelFirmwareUpdate(_AddressedFirmwareCommand):
 class QueryFirmwareUpdateFeaturesResponse(command.BitmapResponse):
     """The firmware update feature set of part 105 Table 2
 
-    Bit 1 means an integrated bus power supply is present and is
-    disabled for the duration of the update, so the updating tool has
-    to supply bus power itself; 0 means either that there is none, or
-    that its state is left alone throughout.  Bits 2 to 7 are
-    reserved, and are not listed here.
+    Bit 0, "cancel supported", is set when CancelFirmwareUpdate ends
+    the update at any point.  When it is clear, the update can still
+    be cancelled until a block 0 has been accepted, but not after.
+
+    Bit 1, "bus power supply disabled during update", is set when the
+    unit has an integrated bus power supply that it switches off for
+    the duration of the update, leaving the updating tool to power
+    the bus itself.  When it is clear, the unit either has no
+    integrated supply or leaves its state alone throughout.
+
+    Bits 2 to 7 are reserved, and so are not named in bits.
     """
 
     bits = ["cancel supported",
