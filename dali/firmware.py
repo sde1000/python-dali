@@ -254,21 +254,46 @@ class _SpecialFirmwareCommand(_FirmwareCommand):
 class StartFirmwareTransfer(_AddressedFirmwareCommand):
     """START FW TRANSFER - enable the firmware update process
 
-    Part 105 section 11.3.2.  Discarded if the update process is
-    already enabled, and discarded by a bus unit whose integrated bus
-    power supply is enabled when bit 1 of its firmware update features
-    is set.  Several bus units may be started at once, to update more
-    than one at a time (9.7.1).
+    Part 105 section 11.3.2.  The bus unit puts itself into the
+    update process, clears its record of which session is in progress
+    and answers YES, and must be able to take firmware data within
+    half a second.
+
+    It is ignored if the update process is already running, and also
+    by a unit that reports an integrated bus power supply which the
+    update will switch off (feature bit 1) while that supply is still
+    enabled - a lock-out so that a tool cannot cut the bus power out
+    from under itself.  A manufacturer may define further conditions
+    under which it is ignored, and has to document them; the standard
+    offers an emergency converter running on battery, or a unit in a
+    failure state, as examples.
+
+    Addressing it to a broadcast starts several units together, which
+    is how more than one unit is updated at a time (9.7.1).
     """
 
     _opcode = 0x00
 
 
 class RestartFirmware(_AddressedFirmwareCommand):
-    """RESTART FW - restart into the transferred firmware
+    """RESTART FW - restart firmware execution
 
-    Part 105 section 11.3.3.  Some bus units restart by themselves
-    after FINISH FW UPDATE; others do not restart until this command.
+    Part 105 section 11.3.3.  Ignored unless a restart has been armed
+    by EnableRestart and no update is in progress; it consumes that
+    permission, so EnableRestart is needed again before another
+    restart.
+
+    The answer reports what is about to run rather than success: NO
+    means the firmware meets part 102 or part 103, YES means it does
+    not - a bare bootloader, for instance, which is what a unit is
+    left running if it has no other valid image.  The unit then
+    restarts and must be answering frames again within two minutes.
+    What it restarts into may be the newly transferred image, the
+    previous one, or a bootloader, depending on how far the update
+    got.
+
+    Some bus units restart by themselves at FINISH FW UPDATE; others
+    do not restart until this command.
     """
 
     _opcode = 0x01
@@ -277,7 +302,10 @@ class RestartFirmware(_AddressedFirmwareCommand):
 class EnableRestart(_AddressedFirmwareCommand):
     """ENABLE RESTART - permit a subsequent RESTART FW
 
-    Part 105 section 11.3.4.
+    Part 105 section 11.3.4.  Arms the restart permission that
+    RestartFirmware requires and then consumes.  Ignored while the
+    update process is running, so it is sent after the transfer has
+    finished rather than during it.
     """
 
     _opcode = 0x02
@@ -286,7 +314,16 @@ class EnableRestart(_AddressedFirmwareCommand):
 class FinishFirmwareUpdate(_AddressedFirmwareCommand):
     """FINISH FW UPDATE - end the firmware update process
 
-    Part 105 section 11.3.5.
+    Part 105 section 11.3.5.  Ignored unless an update is in
+    progress.  The answer is inverted from the usual sense: NO means
+    the image was complete and accepted - every block of the count
+    declared in block 0 arrived, the last one was the length it said
+    it was, and any manufacturer condition was met - and the unit has
+    left the update process with a restart armed.  YES means at least
+    one of those was not satisfied, so the update did not complete.
+
+    A unit with room for only one image may restart here of its own
+    accord, having run a bootloader for the duration of the transfer.
     """
 
     _opcode = 0x03
@@ -295,7 +332,16 @@ class FinishFirmwareUpdate(_AddressedFirmwareCommand):
 class CancelFirmwareUpdate(_AddressedFirmwareCommand):
     """CANCEL FW UPDATE - abandon the firmware update process
 
-    Part 105 sections 9.7.2.3 and 11.3.6.
+    Part 105 sections 9.7.2.3 and 11.3.6.  Ignored unless an update
+    is in progress.  Block progress is reset either way.
+
+    Whether it ends the update depends on the unit: one that sets
+    feature bit 0 can be cancelled at any point, and a unit that has
+    not yet accepted a block 0 can always be cancelled.  Otherwise
+    the update process stays enabled and the only way on is to send
+    block 0 again.  Where it does take effect the unit discards what
+    was transferred and returns to normal operation, which it is
+    allowed to do by restarting.
     """
 
     _opcode = 0x04
@@ -318,8 +364,13 @@ class QueryFirmwareUpdateFeaturesResponse(command.BitmapResponse):
 class QueryFirmwareUpdateFeatures(_AddressedFirmwareCommand):
     """QUERY FW UPDATE FEATURES - the unit's firmware update features
 
-    Part 105 sections 9.6 and 11.4.1.  Discarded while the firmware
-    update process is enabled.
+    Part 105 sections 9.6 and 11.4.1.  The answer is the bit map of
+    Table 2, described in QueryFirmwareUpdateFeaturesResponse.
+
+    It is ignored while an update is in progress, so this is a query
+    to ask before starting rather than during.  A unit that answers
+    nothing either does not implement firmware transfer or is already
+    being updated.
     """
 
     _opcode = 0x05
@@ -329,7 +380,10 @@ class QueryFirmwareUpdateFeatures(_AddressedFirmwareCommand):
 class QueryFirmwareRestartEnabled(_AddressedFirmwareCommand):
     """QUERY FW RESTART ENABLED - has a restart been enabled?
 
-    Part 105 section 11.4.2.
+    Part 105 section 11.4.2.  YES means a restart is armed, whether
+    by EnableRestart or by a successful FinishFirmwareUpdate.  It is
+    ignored while an update is in progress, so an absent answer here
+    does not distinguish "no restart armed" from "still updating".
     """
 
     _opcode = 0x06
@@ -339,9 +393,15 @@ class QueryFirmwareRestartEnabled(_AddressedFirmwareCommand):
 class QueryFirmwareUpdateReceiverReady(_AddressedFirmwareCommand):
     """QUERY FW UPDATE RECEIVER READY - ready for the next block?
 
-    Part 105 section 11.4.3.  A bus unit may need time to erase flash
-    or write firmware data after each complete block; this is how a
-    tool tells when it may continue.
+    Part 105 section 11.4.3.  Ignored unless an update is in
+    progress, so a unit that is not updating stays silent; that makes
+    this query a way of finding units left part-way through an update
+    as well as a way of pacing one.
+
+    A bus unit may need time to erase flash or write firmware data
+    after each complete block, and this is how a tool tells when it
+    may continue.  "Ready" includes the state after the last block
+    has been written.
     """
 
     _opcode = 0x07
@@ -375,8 +435,11 @@ class QueryFirmwareTransferVersion(_AddressedFirmwareCommand):
     """QUERY FW TRANSFER VERSION - the block data format version
 
     Part 105 sections 9.7.4 and 11.4.5.  The answer is 1 for this
-    edition of the standard; it will increase if the block data format
-    changes.
+    edition of the standard, and will go up if the layout of block
+    data changes, so a tool can check it knows how to build an image
+    for this unit before starting.  Unlike the other queries here it
+    has no discard condition, so it answers whether or not an update
+    is running.
     """
 
     _opcode = 0x09
@@ -405,8 +468,18 @@ class BeginBlock(_SpecialFirmwareCommand):
     """BEGIN BLOCK (data h, data m, data l) - start a numbered block
 
     Part 105 sections 9.7.2 and 11.5.2.  The 24-bit payload is the
-    block number, which must be 0, the current block, or the current
-    block plus one.
+    block number, which must be 0, the current block, or the one
+    after it - so a block may be restarted, but blocks cannot be
+    skipped or sent out of order.  Moving on to the next block is
+    refused if the current one is short of its declared size or was
+    not sound, and a number beyond the total declared in block 0 is
+    refused outright; the command is then ignored and the unit stays
+    where it was.
+
+    Otherwise the unit sets its current block to this number, rewinds
+    its position within the block to the start, and marks the block
+    incomplete until the data arrives.  The 24-bit number allows for
+    a little over sixteen million blocks.
     """
 
     _addrbyte = 0xCB
@@ -415,7 +488,21 @@ class BeginBlock(_SpecialFirmwareCommand):
 class TransferBlockData(_SpecialFirmwareCommand):
     """TRANSFER BLOCK DATA (data h, data m, data l) - three payload bytes
 
-    Part 105 sections 9.7.2 and 11.5.3.
+    Part 105 sections 9.7.2 and 11.5.3.  The three bytes are appended
+    to the current block in the order high, middle, low.  Anything
+    past the declared block size is dropped, and data arriving when
+    the block is already full marks it incomplete - which is how a
+    tool learns it has sent too much.
+
+    When the block fills, the unit checks it: block 0 against its own
+    CRC, later blocks against the session key set by block 0, their
+    own block number, and both CRCs.  Only if all of that holds is
+    the block marked complete.
+
+    The unit may stop listening while it programs - up to 300 ms for
+    an ordinary block, but as much as two minutes after block 0,
+    which is when flash is erased.  QueryFirmwareUpdateReceiverReady
+    is the way to wait this out.
     """
 
     _addrbyte = 0xBD
