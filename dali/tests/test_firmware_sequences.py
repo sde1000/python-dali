@@ -110,6 +110,7 @@ class TestFirmwareUpdate(unittest.TestCase):
         seq = FirmwareUpdate(address.GearShort(3), IMAGE, block_size=6)
         sent, blocks = _run(seq, {
             firmware.QueryFirmwareUpdateFeatures: 0x01,
+            firmware.StartFirmwareTransfer: 0xFF,
             firmware.QueryBlock0Accepted: 0xFF,
             firmware.QueryBlockIncompleteOrFault: None,  # No fault
             firmware.QueryFirmwareUpdateReceiverReady: 0xFF,
@@ -150,11 +151,64 @@ class TestFirmwareUpdate(unittest.TestCase):
                 3,  # type: ignore[arg-type]
                 IMAGE, block_size=6, verify=False))
 
+    def test_start_that_is_discarded_fails_the_update(self) -> None:
+        """no answer to StartFirmwareTransfer means it was discarded
+
+        Part 105 11.3.2: a unit already updating, or one whose
+        integrated bus power supply is still enabled when it reports
+        feature bit 1, ignores the command rather than answering.
+        """
+        sent: list[Command] = []
+        with self.assertRaises(DALISequenceError):
+            _run(FirmwareUpdate(address.GearShort(3), b"\x01\x02\x03",
+                                block_size=3, restart=False),
+                 {firmware.QueryFirmwareUpdateFeatures: 0x01,
+                  firmware.StartFirmwareTransfer: None},
+                 sent)
+        # It gives up at the start rather than transferring anything
+        self.assertNotIn(firmware.BeginBlock, [type(c) for c in sent])
+        self.assertIn(firmware.CancelFirmwareUpdate,
+                      [type(c) for c in sent])
+
+    def test_finish_that_answers_yes_fails_the_update(self) -> None:
+        """FINISH FW UPDATE reads backwards: YES means it did not finish
+
+        Part 105 11.3.5 answers NO when every block of the declared
+        count arrived and the last was the length it claimed.
+        """
+        sent: list[Command] = []
+        with self.assertRaises(DALISequenceError):
+            _run(FirmwareUpdate(address.GearShort(3), b"\x01\x02\x03",
+                                block_size=3, restart=False),
+                 {firmware.QueryFirmwareUpdateFeatures: 0x01,
+                  firmware.StartFirmwareTransfer: 0xFF,
+                  firmware.QueryBlock0Accepted: 0xFF,
+                  firmware.QueryFirmwareUpdateReceiverReady: 0xFF,
+                  firmware.FinishFirmwareUpdate: 0xFF},
+                 sent)
+        # The blocks did go out; it is the completion that failed
+        self.assertIn(firmware.FinishFirmwareUpdate, [type(c) for c in sent])
+
+    def test_finish_that_answers_no_succeeds(self) -> None:
+        """the absence of a backward frame is the success case"""
+        sent, blocks = _run(
+            FirmwareUpdate(address.GearShort(3), b"\x01\x02\x03",
+                           block_size=3, restart=False),
+            {firmware.QueryFirmwareUpdateFeatures: 0x01,
+             firmware.StartFirmwareTransfer: 0xFF,
+             firmware.QueryBlock0Accepted: 0xFF,
+             firmware.QueryFirmwareUpdateReceiverReady: 0xFF,
+             firmware.FinishFirmwareUpdate: None})
+        self.assertEqual(blocks, 1)
+        self.assertNotIn(firmware.CancelFirmwareUpdate,
+                         [type(c) for c in sent])
+
     def test_faulty_block_is_retried(self) -> None:
         seq = FirmwareUpdate(address.GearShort(3), b"\x01\x02\x03",
                              block_size=3, retries=2, restart=False)
         sent, blocks = _run(seq, {
             firmware.QueryFirmwareUpdateFeatures: 0x01,
+            firmware.StartFirmwareTransfer: 0xFF,
             firmware.QueryBlock0Accepted: 0xFF,
             # Fault, fault, then success
             firmware.QueryBlockIncompleteOrFault: [0xFF, 0xFF, None],
@@ -173,6 +227,7 @@ class TestFirmwareUpdate(unittest.TestCase):
         with self.assertRaises(DALISequenceError):
             sent, _ = _run(seq, {
                 firmware.QueryFirmwareUpdateFeatures: 0x01,
+                firmware.StartFirmwareTransfer: 0xFF,
                 firmware.QueryBlock0Accepted: 0xFF,
                 firmware.QueryBlockIncompleteOrFault: 0xFF,  # Always faulty
             })
@@ -184,6 +239,7 @@ class TestFirmwareUpdate(unittest.TestCase):
         with self.assertRaises(DALISequenceError):
             _run(seq, {
                 firmware.QueryFirmwareUpdateFeatures: 0x01,
+                firmware.StartFirmwareTransfer: 0xFF,
                 firmware.QueryBlock0Accepted: 0xFF,
                 firmware.QueryBlockIncompleteOrFault: 0xFF,
             }, sent)
@@ -197,6 +253,7 @@ class TestFirmwareUpdate(unittest.TestCase):
         with self.assertRaises(DALISequenceError):
             _run(seq, {
                 firmware.QueryFirmwareUpdateFeatures: 0x01,
+                firmware.StartFirmwareTransfer: 0xFF,
                 firmware.QueryBlock0Accepted: None,  # "No"
             }, sent)
         self.assertEqual(
@@ -218,6 +275,7 @@ class TestFirmwareUpdate(unittest.TestCase):
         with self.assertRaises(DALISequenceError):
             _run(seq, {
                 firmware.QueryFirmwareUpdateFeatures: 0x01,
+                firmware.StartFirmwareTransfer: 0xFF,
                 firmware.QueryBlock0Accepted: 0xFF,
                 firmware.QueryBlockIncompleteOrFault: None,
                 firmware.QueryFirmwareUpdateReceiverReady: None,

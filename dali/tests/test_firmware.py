@@ -249,24 +249,30 @@ class TestFirmwareCommands(unittest.TestCase):
             assert isinstance(c, firmware._SpecialFirmwareCommand)
             self.assertEqual(c.data, 0xFB0000)
 
-    def test_queries(self) -> None:
-        """queries expect a response, other commands do not"""
+    def test_commands_that_answer(self) -> None:
+        """the commands Table 6 marks as answering expect a response
+
+        Three of them are control instructions rather than queries -
+        part 105 11.3 says a control instruction may provide an answer
+        - but is_query means "expects a backward frame", as it does for
+        WriteMemoryLocation in part 102.
+        """
         bcast = address.GearBroadcast()
-        for cls in (firmware.QueryFirmwareUpdateFeatures,
+        for cls in (firmware.StartFirmwareTransfer,
+                    firmware.RestartFirmware,
+                    firmware.FinishFirmwareUpdate,
+                    firmware.QueryFirmwareUpdateFeatures,
                     firmware.QueryFirmwareRestartEnabled,
                     firmware.QueryFirmwareUpdateReceiverReady,
                     firmware.QueryBlockIncompleteOrFault,
                     firmware.QueryFirmwareTransferVersion,
                     firmware.QueryBlock0Accepted):
             self.assertTrue(cls(bcast).is_query,
-                            f"{cls.__name__} is not a query")
-        for other in (firmware.StartFirmwareTransfer,
-                      firmware.RestartFirmware,
-                      firmware.EnableRestart,
-                      firmware.FinishFirmwareUpdate,
+                            f"{cls.__name__} does not expect an answer")
+        for other in (firmware.EnableRestart,
                       firmware.CancelFirmwareUpdate):
             self.assertFalse(other(bcast).is_query,
-                             f"{other.__name__} is a query")
+                             f"{other.__name__} expects an answer")
         self.assertFalse(firmware.BeginBlock(0).is_query)
         self.assertFalse(firmware.TransferBlockData(0).is_query)
 

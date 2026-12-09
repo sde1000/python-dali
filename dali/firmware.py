@@ -273,6 +273,7 @@ class StartFirmwareTransfer(_AddressedFirmwareCommand):
     """
 
     _opcode = 0x00
+    response = command.YesNoResponse
 
 
 class RestartFirmware(_AddressedFirmwareCommand):
@@ -297,6 +298,7 @@ class RestartFirmware(_AddressedFirmwareCommand):
     """
 
     _opcode = 0x01
+    response = command.YesNoResponse
 
 
 class EnableRestart(_AddressedFirmwareCommand):
@@ -327,6 +329,7 @@ class FinishFirmwareUpdate(_AddressedFirmwareCommand):
     """
 
     _opcode = 0x03
+    response = command.YesNoResponse
 
 
 class CancelFirmwareUpdate(_AddressedFirmwareCommand):

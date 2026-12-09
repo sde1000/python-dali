@@ -232,7 +232,16 @@ def RestartFirmwareUpdateTarget(
             raise DALISequenceError(
                 f"{destination} did not report a restart as enabled")
     yield progress(message=f"Restarting {destination}")
-    yield RestartFirmware(destination)
+    restarted = yield RestartFirmware(destination)
+    if verify:
+        assert isinstance(restarted, RestartFirmware.response)
+        if restarted.value:
+            # YES means the firmware now running does not meet part 102
+            # or part 103 - a bootloader, where no other image was valid
+            yield progress(
+                message=f"{destination} restarted into firmware that does "
+                "not implement part 102 or part 103; it is probably a "
+                "bootloader, and still needs a working image")
 
 
 def FirmwareUpdate(
@@ -331,7 +340,14 @@ def FirmwareUpdate(
                 message=f"{destination} firmware update features "
                 f"[{features}]")
 
-        yield StartFirmwareTransfer(destination)
+        started = yield StartFirmwareTransfer(destination)
+        if verify:
+            assert isinstance(started, StartFirmwareTransfer.response)
+            if not started.value:
+                raise DALISequenceError(
+                    f"{destination} did not accept StartFirmwareTransfer; "
+                    "it may already be updating, or its integrated bus "
+                    "power supply may still be enabled")
         yield sleep(start_delay)
 
         for number, data in enumerate(blocks):
@@ -354,7 +370,15 @@ def FirmwareUpdate(
                     destination, ready_poll_interval, ready_poll_timeout)
 
         yield progress(completed=len(blocks), size=len(blocks))
-        yield FinishFirmwareUpdate(destination)
+        finished = yield FinishFirmwareUpdate(destination)
+        if verify:
+            assert isinstance(finished, FinishFirmwareUpdate.response)
+            # The answer reads backwards: NO means the update completed
+            if finished.value:
+                raise DALISequenceError(
+                    f"{destination} did not complete the firmware update: "
+                    "the image may be short of the block count declared in "
+                    "block 0, or the last block the wrong length")
         yield progress(message="Firmware transfer finished")
 
         if restart:
