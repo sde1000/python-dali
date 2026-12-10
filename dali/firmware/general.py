@@ -83,50 +83,15 @@ from typing import Optional
 from dali import address, command, frame
 
 
-# Bits 23:16 of every addressed firmware transfer command
-_MARKER_BYTE = 0xFB
-
-
-def check_destination(destination: address.Address) -> address.Address:
-    """Check that a valid firmware transfer destination was supplied
-
-    Accepts the short address and broadcast addresses of
-    dali.address, for either address space, and returns the address.
-
-    Group addressing is rejected: part 105 Table 1 defines no group
-    address.
-
-    A bare integer is deliberately not accepted.  Bit 24 of the frame
-    selects the control gear or control device address space, so a
-    short address on its own does not say which unit is meant; the
-    caller has to choose GearShort or DeviceShort.
-    """
-    if isinstance(destination, (address.GearGroup, address.DeviceGroup)):
-        raise ValueError(
-            'firmware transfer has no group addressing: part 105 '
-            'Table 1 defines no group address')
-    if isinstance(destination, (address.GearAddress, address.DeviceAddress)):
-        return destination
-    if isinstance(destination, int):
-        raise ValueError(
-            'destination must say which address space it is in: use '
-            'dali.address.GearShort or DeviceShort rather than a bare '
-            'integer')
-    raise ValueError('destination must be a dali.address.GearAddress '
-                     'or dali.address.DeviceAddress object')
-
-
 class _FirmwareCommand(command.Command):
     """A command for firmware transfer, in a 32-bit forward frame."""
 
     _framesize = 32
     _firmwarecommands: list[type[_FirmwareCommand]] = []
 
-    def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
-        # Only the category classes dispatch; their own subclasses are
-        # reached through the category's from_frame()
-        if _FirmwareCommand in cls.__bases__:
+    def __init_subclass__(cls, register_decoder: bool = True) -> None:
+        super().__init_subclass__(register_decoder=False)
+        if register_decoder:
             cls._firmwarecommands.append(cls)
 
     @classmethod
@@ -140,7 +105,20 @@ class _FirmwareCommand(command.Command):
                 return r
         return UnknownFirmwareCommand(f)
 
-    _check_destination = staticmethod(check_destination)
+    @staticmethod
+    def _check_destination(destination: address.Address) -> address.Address:
+        """Check that a valid firmware transfer destination was supplied
+
+        Accepts the short address and broadcast addresses of
+        dali.address, for either address space, and returns the address.
+
+        Group addressing is rejected: part 105 Table 1 defines no group
+        address.
+        """
+        if 32 not in destination.supported_frame_sizes:
+            raise ValueError(
+                "destination does not support 32-bit frames")
+        return destination
 
 
 class UnknownFirmwareCommand(_FirmwareCommand):
@@ -161,23 +139,27 @@ class _AddressedFirmwareCommand(_FirmwareCommand):
     selects one or more bus units in one of the two address spaces.
     """
 
-    _opcode: Optional[int] = None
+    _opcode: int = -1
     _opcodes: dict[int, type[_AddressedFirmwareCommand]] = {}
 
+    # Bits 23:16 of every addressed firmware transfer command
+    _MARKER_BYTE = 0xFB
+
     def __init__(self, device: address.Address) -> None:
-        if self._opcode is None:
+        if self._opcode == -1:
             raise NotImplementedError
 
         self.destination = self._check_destination(device)
 
-        f = frame.ForwardFrame(32, (_MARKER_BYTE << 16) | (self._opcode << 8))
+        f = frame.ForwardFrame(
+            32, (self._MARKER_BYTE << 16) | (self._opcode << 8))
         self.destination.add_to_frame(f)
 
         super().__init__(f)
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
-        if cls._opcode is not None:
+        super().__init_subclass__(register_decoder=False)
+        if cls._opcode != -1:
             cls._opcodes[cls._opcode] = cls
 
     @classmethod
@@ -185,11 +167,11 @@ class _AddressedFirmwareCommand(_FirmwareCommand):
                    devicetype: Optional[int] = None,
                    dev_inst_map: Optional[command.DITM] = None
                    ) -> Optional[_FirmwareCommand]:
-        if f[23:16] != _MARKER_BYTE or f[7:0] != 0x00:
+        if f[23:16] != cls._MARKER_BYTE or f[7:0] != 0x00:
             return None
 
         addr = address.from_frame(f)
-        if not isinstance(addr, (address.GearAddress, address.DeviceAddress)):
+        if not addr:
             return None
 
         cc = cls._opcodes.get(f[15:8])
@@ -211,11 +193,11 @@ class _SpecialFirmwareCommand(_FirmwareCommand):
     bus unit with the firmware update process enabled receives them.
     """
 
-    _addrbyte: Optional[int] = None
+    _addrbyte: int = -1
     _addrbytes: dict[int, type[_SpecialFirmwareCommand]] = {}
 
     def __init__(self, data: int) -> None:
-        if self._addrbyte is None:
+        if self._addrbyte == -1:
             raise NotImplementedError
         if not isinstance(data, int):
             raise ValueError("data must be an integer")
@@ -228,8 +210,8 @@ class _SpecialFirmwareCommand(_FirmwareCommand):
             frame.ForwardFrame(32, (self._addrbyte << 24) | data))
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
-        if cls._addrbyte is not None:
+        super().__init_subclass__(register_decoder=False)
+        if cls._addrbyte != -1:
             cls._addrbytes[cls._addrbyte] = cls
 
     @classmethod

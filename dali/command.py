@@ -279,13 +279,14 @@ class Command:
     _supported_devicetypes: set[int] = set()
     _framesizes: dict[int, list[type[Command]]] = {}
 
-    def __init_subclass__(cls) -> None:
+    def __init_subclass__(cls, register_decoder: bool = True) -> None:
         if cls.__name__[0] != '_':
             cls._commands.add(cls)
         if cls.devicetype is not None:
             cls._supported_devicetypes.add(cls.devicetype)
-        subs = cls._framesizes.setdefault(cls._framesize, list())
-        subs.append(cls)
+        if register_decoder:
+            subs = cls._framesizes.setdefault(cls._framesize, list())
+            subs.append(cls)
 
     def __init__(self, f: frame.ForwardFrame) -> None:
         if not isinstance(f, frame.ForwardFrame):

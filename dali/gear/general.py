@@ -21,9 +21,10 @@ class _GearCommand(command.Command):
 
     _gearcommands: list[type[_GearCommand]] = []
 
-    def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
-        cls._gearcommands.append(cls)
+    def __init_subclass__(cls, register_decoder: bool = True) -> None:
+        super().__init_subclass__(register_decoder=False)
+        if register_decoder:
+            cls._gearcommands.append(cls)
 
     @classmethod
     def from_frame(cls, f: frame.ForwardFrame, devicetype: Optional[int] = None,
@@ -129,7 +130,7 @@ class _StandardCommand(_GearCommand):
                    type[_StandardCommand]] = {}
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
+        super().__init_subclass__(register_decoder=False)
         if cls.__name__[0] == '_':
             return
         assert cls._cmdval != -1
@@ -1101,7 +1102,7 @@ class _SpecialCommand(_GearCommand):
     _opcodes: dict[int, type[_SpecialCommand]] = {}
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
+        super().__init_subclass__(register_decoder=False)
         if cls.__name__[0] == '_':
             return
         cls._opcodes[cls._cmdval] = cls

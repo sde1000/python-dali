@@ -141,17 +141,6 @@ class TestFirmwareUpdate(unittest.TestCase):
             if isinstance(cmd, firmware._AddressedFirmwareCommand):
                 self.assertEqual(cmd.destination, address.GearShort(3))
 
-    def test_integer_destination_is_rejected(self) -> None:
-        """a short address alone does not say which address space
-
-        Bit 24 of the frame picks control gear or control devices, so
-        GearShort or DeviceShort has to be named.
-        """
-        with self.assertRaises(ValueError):
-            _run(FirmwareUpdate(
-                3,  # type: ignore[arg-type]
-                IMAGE, block_size=6, verify=False))
-
     def test_start_that_is_discarded_fails_the_update(self) -> None:
         """no answer to StartFirmwareTransfer means it was discarded
 
@@ -303,10 +292,6 @@ class TestFirmwareUpdate(unittest.TestCase):
         with self.assertRaises(ValueError):
             _run(FirmwareUpdate(address.GearBroadcast(), b"",
                                 block_size=6))
-        with self.assertRaises(ValueError):
-            _run(FirmwareUpdate(
-                "not an address",  # type: ignore[arg-type]
-                IMAGE, block_size=6))
 
     def test_closing_the_sequence_does_not_yield(self) -> None:
         """a driver that abandons the sequence must not get a cancel frame

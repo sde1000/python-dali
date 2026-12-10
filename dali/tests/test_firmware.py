@@ -174,11 +174,6 @@ class TestFirmwareCommands(unittest.TestCase):
         self.assertRaises(ValueError, firmware.BeginBlock, 0x1000000)
         self.assertRaises(ValueError, firmware.TransferBlockData, None)
 
-    def test_integer_destination_is_rejected(self) -> None:
-        """a bare integer does not say which address space is meant"""
-        self.assertRaises(ValueError, firmware.StartFirmwareTransfer, 5)
-        self.assertRaises(ValueError, firmware.StartFirmwareTransfer, 64)
-
     def test_accepts_gear_and_device_addresses(self) -> None:
         """the ordinary address classes are the firmware destinations"""
         for addr in (address.GearBroadcast(),

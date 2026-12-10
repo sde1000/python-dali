@@ -61,9 +61,10 @@ class _DeviceCommand(command.Command):
     _framesize = 24
     _devicecommands: list[type[_DeviceCommand]] = []
 
-    def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
-        cls._devicecommands.append(cls)
+    def __init_subclass__(cls, register_decoder: bool = True) -> None:
+        super().__init_subclass__(register_decoder=False)
+        if register_decoder:
+            cls._devicecommands.append(cls)
 
     @classmethod
     def from_frame(cls, f: frame.ForwardFrame, devicetype: Optional[int] = None,
@@ -163,7 +164,7 @@ class _StandardDeviceCommand(_DeviceCommand):
     _opcodes: dict[int, type[_StandardDeviceCommand]] = {}
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
+        super().__init_subclass__(register_decoder=False)
         cls._opcodes[cls._opcode] = cls
 
     @classmethod
@@ -797,7 +798,7 @@ class _StandardInstanceCommand(_DeviceCommand):
     _opcodes: dict[int, Type[_StandardInstanceCommand]] = dict()
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
+        super().__init_subclass__(register_decoder=False)
         cls._opcodes[cls._opcode] = cls
 
     @classmethod
@@ -1216,6 +1217,9 @@ class _SpecialDeviceCommand(_DeviceCommand):
     def from_frame(cls, f: frame.ForwardFrame, devicetype: Optional[int] = None,
                    dev_inst_map: Optional[command.DITM] = None
                    ) -> Optional[_SpecialDeviceCommand]:
+        # There is scope to speed this up using a dict, but we will
+        # have to treat the OneParam and TwoParam subclasses
+        # carefully!
         if cls == _SpecialDeviceCommand:
             return None
         if f[23:16] == cls._addr and f[15:8] == cls._instance \
@@ -1781,7 +1785,7 @@ class _Event(command.Command):
         return self._instance_number
 
     def __init_subclass__(cls) -> None:
-        super().__init_subclass__()
+        super().__init_subclass__(register_decoder=False)
         # Don't register UnknownEvent, no message should be decoded as this
         if cls.__name__ == "UnknownEvent":
             return

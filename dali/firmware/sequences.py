@@ -66,7 +66,6 @@ from dali.firmware.general import (
     RestartFirmware,
     StartFirmwareTransfer,
     TransferBlockData,
-    check_destination,
 )
 from dali.sequences import DALISequence, progress, sleep
 
@@ -224,7 +223,6 @@ def RestartFirmwareUpdateTarget(
     A restart has to be enabled before it is requested; the two
     commands are sent together here.
     """
-    destination = check_destination(destination)
     yield EnableRestart(destination)
     if verify:
         r = yield QueryFirmwareRestartEnabled(destination)
@@ -302,7 +300,6 @@ def FirmwareUpdate(
     lets other bus masters transmit, so the bus is not held for the
     whole of the update.
     """
-    destination = check_destination(destination)
     if verify is None:
         verify = isinstance(
             destination,
