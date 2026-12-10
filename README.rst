@@ -39,10 +39,10 @@ fairly expensive to obtain.  The library is designed to be extensible;
 adding support for the other parts ought to be easy and
 self-contained.
 
-The ``dali.firmware`` and ``dali.firmware_sequences`` modules have not
-been run against hardware that accepts a firmware image, so read the
-notes in both modules, and the firmware update documentation for your
-product, before pointing them at hardware you care about.
+The ``dali.firmware`` package has not been run against hardware that
+accepts a firmware image, so read the notes in both of its modules,
+and the firmware update documentation for your product, before
+pointing them at hardware you care about.
 
 The ``dali.memory`` module supports the extended memory bank
 specifications created and maintained by the `Digital Illumination
@@ -89,9 +89,10 @@ Library structure
 
   - ``exceptions`` - DALI related exceptions
 
-  - ``firmware`` - Commands from part 105, in 32-bit frames; not stable
+  - ``firmware.general`` - Commands from part 105, in 32-bit frames;
+    not stable
 
-  - ``firmware_sequences`` - Packaged sequences for transferring a
+  - ``firmware.sequences`` - Packaged sequences for transferring a
     firmware image; not stable
 
   - ``frame`` - Forward and backward frames; stable

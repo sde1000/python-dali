@@ -2,7 +2,7 @@ import unittest
 
 from dali import address
 from dali import command
-from dali import firmware
+from dali.firmware import general as firmware
 from dali import frame
 from dali.exceptions import IncompatibleFrame
 

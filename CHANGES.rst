@@ -291,20 +291,22 @@ Detailed changes
   none answers nothing to the probe and is still reported as having
   none.
 
-- New module ``dali.firmware`` with the firmware transfer commands of
-  IEC 62386-105, carried in 32-bit forward frames. Firmware transfer
-  does not introduce a new address space: ``GearShort``,
-  ``GearBroadcast``, ``GearBroadcastUnaddressed``, ``DeviceShort``,
-  ``DeviceBroadcast`` and ``DeviceBroadcastUnaddressed`` list 32 in
-  ``supported_frame_sizes`` alongside their own size and encode into
-  either, with bit 24 of the frame selecting the address space just as
-  the frame size does in parts 102 and 103. There is no group addressing in part 105, so a
+- New package ``dali.firmware``, laid out like ``dali.gear`` and
+  ``dali.device``. ``dali.firmware.general`` has the firmware transfer
+  commands of IEC 62386-105, carried in 32-bit forward frames.
+  Firmware transfer does not introduce a new address space:
+  ``GearShort``, ``GearBroadcast``, ``GearBroadcastUnaddressed``,
+  ``DeviceShort``, ``DeviceBroadcast`` and
+  ``DeviceBroadcastUnaddressed`` list 32 in ``supported_frame_sizes``
+  alongside their own size and encode into either, with bit 24 of the
+  frame selecting the address space just as the frame size does in
+  parts 102 and 103. There is no group addressing in part 105, so a
   group address is rejected as a destination, and an ``int`` is not
   accepted either because a short address on its own does not say
   which address space is meant.
 
-- New module ``dali.firmware_sequences`` with sequences that transfer a
-  firmware image to control gear or a control device, and that find the
+- ``dali.firmware.sequences`` has sequences that transfer a firmware
+  image to control gear or a control device, and that find the
   bus units supporting firmware transfer. These have not been run
   against hardware that accepts a firmware image; check them against
   the firmware update documentation for your product before use.

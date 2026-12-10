@@ -1,4 +1,5 @@
-"""Sequences for firmware transfer, built on the commands in dali.firmware.
+"""Sequences for firmware transfer, built on the commands in
+dali.firmware.general.
 
 These are command sequences in the sense of dali.sequences: generators
 that yield commands and are sent the response to each one.  Pass them
@@ -8,7 +9,7 @@ A firmware transfer frame is addressed to control gear or to control
 devices, chosen by bit 24 of the frame, so a destination here is a
 dali.address short address or broadcast and says which of the two it
 means: GearShort(3) and DeviceShort(3) are different units.  See the
-addressing notes in dali.firmware.
+addressing notes in dali.firmware.general.
 
 One bus unit may contain both, though.  Part 105 section 4.2 says
 that a bus unit may hold several logical units, that starting a
@@ -50,7 +51,7 @@ from typing import Any, Callable, Iterable, NamedTuple, Optional
 from dali import address
 from dali.command import NumericResponse, Response
 from dali.exceptions import DALISequenceError
-from dali.firmware import (
+from dali.firmware.general import (
     BeginBlock,
     CancelFirmwareUpdate,
     EnableRestart,

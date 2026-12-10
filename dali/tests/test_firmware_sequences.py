@@ -7,10 +7,11 @@ would transmit.
 from typing import Any, Optional
 import unittest
 
-from dali import address, firmware
+from dali import address
+from dali.firmware import general as firmware
 from dali.command import Command
 from dali.exceptions import DALISequenceError
-from dali.firmware_sequences import (
+from dali.firmware.sequences import (
     FindFirmwareUpdateTargets,
     FirmwareUpdate,
     RestartFirmwareUpdateTarget,

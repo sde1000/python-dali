@@ -90,8 +90,8 @@ class GearAddress(Address):
 
     Control gear is addressed in the 16-bit forward frames of part
     102, and - for short addressing and the two broadcasts - in the
-    32-bit firmware transfer frames of part 105.  See dali.firmware
-    for the part 105 frame layout.
+    32-bit firmware transfer frames of part 105.  See
+    dali.firmware.general for the part 105 frame layout.
     """
 
     __slots__ = ()
@@ -104,7 +104,7 @@ class DeviceAddress(Address):
     Control devices are addressed in the 24-bit forward frames of
     part 103, and - for short addressing and the two broadcasts - in
     the 32-bit firmware transfer frames of part 105.  See
-    dali.firmware for the part 105 frame layout.
+    dali.firmware.general for the part 105 frame layout.
     """
 
     __slots__ = ()
