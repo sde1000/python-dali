@@ -47,7 +47,10 @@ class Address(ABC):
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
-        if hasattr(cls, "__abstractmethods__") and cls.__abstractmethods__:
+        # Check explicitly whether the "add_to_frame" method is still
+        # abstract — __abstractmethods__ isn't populated at the point
+        # that __init_subclass__ is called.
+        if getattr(cls.add_to_frame, "__isabstractmethod__", False):
             # Don't register abstract subclasses
             return None
         for fs in cls.supported_frame_sizes:
@@ -60,8 +63,6 @@ class Address(ABC):
         If the frame has a destination address, return a suitable
         Address object; otherwise return None.
         """
-        if cls != Address:
-            return None
         for at in cls._addrtypes[len(f)]:
             r = at.from_frame(f)
             if r:
