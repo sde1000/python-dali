@@ -245,3 +245,43 @@ def test_instance_abc() -> None:
         address._AddressedInstance(0)
     with pytest.raises(TypeError):
         address._UnaddressedInstance()
+
+
+def test_match_args() -> None:
+    match address.GearShort(12):
+        case address.GearShort(a):
+            assert a == 12
+        case _:
+            pytest.fail("GearShort did not match")
+
+    match address.DeviceShort(23):
+        case address.DeviceShort(a):
+            assert a == 23
+        case _:
+            pytest.fail("DeviceShort did not match")
+
+    match address.GearGroup(12):
+        case address.GearGroup(a):
+            assert a == 12
+        case _:
+            pytest.fail("GearGroup did not match")
+
+    match address.DeviceGroup(23):
+        case address.DeviceGroup(a):
+            assert a == 23
+        case _:
+            pytest.fail("DeviceGroup did not match")
+
+    match address.ReservedInstance(0xf8):
+        case address.ReservedInstance(a):
+            assert a == 0xf8
+        case _:
+            pytest.fail("ReservedInstance did not match")
+
+    match address.InstanceGroup(3):
+        case address.InstanceGroup(a):
+            assert a == 3
+        case address.InstanceNumber(a):
+            pytest.fail("InstanceNumber matched InstanceGroup")
+        case _:
+            pytest.fail("InstanceGroup did not match")

@@ -224,6 +224,7 @@ class GearGroup(GearAddress):
     """All control gear that are members of the specified group"""
 
     __slots__ = ("_group",)
+    __match_args__ = ("group",)
     _instances: dict[int, GearGroup] = {}
     _group: int
 
@@ -268,6 +269,7 @@ class DeviceGroup(DeviceAddress):
     """All control devices that are members of the specified group"""
 
     __slots__ = ("_group",)
+    __match_args__ = ("group",)
     _instances: dict[int, DeviceGroup] = {}
     _group: int
 
@@ -316,6 +318,7 @@ class GearShort(GearAddress):
     """
 
     __slots__ = ("_address",)
+    __match_args__ = ("address",)
     _instances: dict[int, GearShort] = {}
     _address: int
 
@@ -369,6 +372,7 @@ class DeviceShort(DeviceAddress):
     """
 
     __slots__ = ("_address",)
+    __match_args__ = ("address",)
     _instances: dict[int, DeviceShort] = {}
     _address: int
 
@@ -441,6 +445,7 @@ class ReservedInstance(Instance):
      - 111110xx
     """
     __slots__ = ()
+    __match_args__ = ("value",)
 
     def __new__(cls, value: int) -> ReservedInstance:
         ok = (value & 0b11100000 == 0b01000000
@@ -473,6 +478,7 @@ class _AddressedInstance(Instance):
     """
     _flags = -1
     __slots__ = ()
+    __match_args__ = ("value",)
 
     def __new__(cls, value: int) -> _AddressedInstance:
         b = value | cls._flags
