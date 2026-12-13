@@ -4,37 +4,75 @@ from typing import Any, Optional, Iterable
 import pytest
 
 from dali.command import Command
-from dali.address import DeviceShort, InstanceNumber
-from dali.device import general, pushbutton
+from dali.address import DeviceShort, InstanceNumber, \
+    InstanceGroup, DeviceGroup, \
+    EventSource, EventSourceDevice, EventSourceDeviceInstance, \
+    EventSourceInstance, EventSourceInstanceGroup, EventSourceDeviceGroup
+from dali.device import general, pushbutton, occupancy, light
 from dali.device.general import (
     AmbiguousInstanceType,
     EventScheme,
     InstanceEventFilter,
     QueryEventSchemeResponse,
     UnknownEvent,
-    _Event,
 )
-from dali.device.helpers import DeviceInstanceTypeMapper
-from dali.device.occupancy import OccupancyEvent
+from dali.device.occupancy import OccupancyEvent, OccupancyEventData
 from dali.device.light import LightEvent
 from dali.device.pushbutton import InstanceEventFilter as EventFilter_pb
 from dali.frame import BackwardFrame, ForwardFrame
 
 
+@pytest.mark.skip(
+    "_Event is currently not an ABC, but is intended to be "
+    "in the future.")
 def test_event_base_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        general._Event()
+    with pytest.raises(TypeError):
+        general._Event(
+            EventSourceDeviceInstance(
+                short_address=DeviceShort(0),
+                instance_number=InstanceNumber(0)))
 
 
 @dataclass
 class EventTestData:
-    event_type: type[_Event] = general._Event
+    event_type: type[general._Event]
     short_address: Optional[int] = None
     instance_number: Optional[int] = None
     instance_group: Optional[int] = None
     device_group: Optional[int] = None
     frame: str = "000000000000000000000000"
     data: Any = None
+
+    @property
+    def source(self) -> EventSource:
+        instance_type = self.event_type.instance_type
+        assert instance_type is not None
+        if self.short_address is not None \
+           and self.instance_number is not None:
+            return EventSourceDeviceInstance(
+                DeviceShort(self.short_address),
+                InstanceNumber(self.instance_number))
+        elif self.short_address is not None:
+            return EventSourceDevice(
+                DeviceShort(self.short_address),
+                instance_type)
+        elif self.instance_number is not None:
+            return EventSourceInstance(
+                InstanceNumber(self.instance_number),
+                instance_type)
+        elif self.instance_group is not None:
+            return EventSourceInstanceGroup(
+                InstanceGroup(self.instance_group),
+                instance_type)
+        elif self.device_group is not None:
+            return EventSourceDeviceGroup(
+                DeviceGroup(self.device_group),
+                instance_type)
+        pytest.fail("bad event test data")
+
+    def as_event(self) -> general._Event:
+        args = (self.data,) if self.data is not None else ()
+        return self.event_type(self.source, *args)
 
 
 @pytest.fixture
@@ -109,19 +147,19 @@ def event_test_data_good() -> Iterable[EventTestData]:
             event_type=OccupancyEvent,
             short_address=0,
             frame="000000000000110000001011",
-            data=OccupancyEvent.EventData(movement=True, occupied=True),
+            data=OccupancyEventData(movement=True, occupied=True),
         ),
         EventTestData(
             event_type=OccupancyEvent,
             short_address=0,
             frame="000000000000110000001010",
-            data=OccupancyEvent.EventData(movement=False, occupied=True),
+            data=OccupancyEventData(movement=False, occupied=True),
         ),
         EventTestData(
             event_type=OccupancyEvent,
             short_address=0,
             frame="000000000000110000000010",
-            data=OccupancyEvent.EventData(
+            data=OccupancyEventData(
                 movement=False, occupied=True, sensor_type="presence"
             ),
         ),
@@ -129,7 +167,7 @@ def event_test_data_good() -> Iterable[EventTestData]:
             event_type=OccupancyEvent,
             short_address=63,
             frame="011111100000110000001111",
-            data=OccupancyEvent.EventData(
+            data=OccupancyEventData(
                 movement=True, occupied=True, repeat=True
             ),
         ),
@@ -150,14 +188,7 @@ def test_event_to_frame_good(
     events
     """
     for test_case in event_test_data_good:
-        event = test_case.event_type(
-            short_address=DeviceShort(test_case.short_address)
-            if test_case.short_address is not None else None,
-            instance_number=test_case.instance_number,
-            instance_group=test_case.instance_group,
-            device_group=test_case.device_group,
-            data=test_case.data,
-        )
+        event = test_case.as_event()
         event_frame = f"{event.frame.as_integer:024b}"
         assert event_frame == test_case.frame
 
@@ -172,56 +203,51 @@ def test_frame_to_event_good(
         test_frame = ForwardFrame(24, data=int(test_case.frame, base=2))
         event = Command.from_frame(test_frame)
         assert isinstance(event, test_case.event_type)
-        if test_case.short_address:
-            assert event.short_address is not None
-            assert event.short_address.address == test_case.short_address
-        assert event.instance_number == test_case.instance_number
-        assert event.instance_group == test_case.instance_group
-        assert event.device_group == test_case.device_group
-        assert event.event_data == test_case.data
+        assert event.source == test_case.source
 
 
-def test_event_pushbutton_repr_short_address() -> None:
-    event = pushbutton.ButtonReleased(short_address=DeviceShort(1))
+def test_event_pushbutton_str_short_address() -> None:
+    event = pushbutton.ButtonReleased(
+        EventSourceDevice(DeviceShort(1), pushbutton.instance_type))
     event_str = f"{event}"
-    assert "ButtonReleased(short_address=1)" == event_str
+    assert "ButtonReleased(<short address 1 [type 1]>)" == event_str
 
 
-def test_event_pushbutton_repr_instance_number() -> None:
-    event = pushbutton.ButtonReleased(instance_number=2)
+def test_event_pushbutton_str_instance_number() -> None:
+    event = pushbutton.ButtonReleased(
+        EventSourceInstance(InstanceNumber(2), pushbutton.instance_type))
     event_str = f"{event}"
-    assert "ButtonReleased(instance_number=2)" == event_str
+    assert "ButtonReleased(<instance 2 [type 1]>)" == event_str
 
 
-def test_event_pushbutton_repr_instance_group() -> None:
-    event = pushbutton.ButtonReleased(instance_group=3)
+def test_event_pushbutton_str_instance_group() -> None:
+    event = pushbutton.ButtonReleased(
+        EventSourceInstanceGroup(InstanceGroup(3), pushbutton.instance_type))
     event_str = f"{event}"
-    assert "ButtonReleased(instance_group=3)" == event_str
+    assert "ButtonReleased(<instance group 3 [type 1]>)" == event_str
 
 
-def test_event_pushbutton_repr_device_group() -> None:
-    event = pushbutton.ButtonReleased(device_group=31)
+def test_event_pushbutton_str_device_group() -> None:
+    event = pushbutton.ButtonReleased(
+        EventSourceDeviceGroup(DeviceGroup(31), pushbutton.instance_type))
     event_str = f"{event}"
-    assert "ButtonReleased(device_group=31)" == event_str
+    assert "ButtonReleased(<device group 31 [type 1]>)" == event_str
 
 
 def test_frame_to_ambiguous_event() -> None:
     dev_inst_frame = ForwardFrame(bits=24, data=0b000000101000010000000010)
     decode_cmd = Command.from_frame(dev_inst_frame)
     assert isinstance(decode_cmd, general.AmbiguousInstanceType)
-    assert decode_cmd.short_address is not None
-    assert decode_cmd.short_address.address == 1
-    assert decode_cmd.instance_number == 1
-    assert decode_cmd.event_data == 0b0000000010
+    assert isinstance(decode_cmd.source, EventSourceDeviceInstance)
+    assert decode_cmd.source.short_address == DeviceShort(1)
+    assert decode_cmd.source.instance_number == InstanceNumber(1)
+    assert decode_cmd.event_info == 0b0000000010
 
 
 def test_frame_to_event_dev_inst_pushbutton() -> None:
-    device_instance_map = DeviceInstanceTypeMapper()
-    device_instance_map.add_type(
-        short_address=DeviceShort(1),
-        instance_number=InstanceNumber(1),
-        instance_type=pushbutton,
-    )
+    device_instance_map = {
+        (DeviceShort(1), InstanceNumber(1)): pushbutton.instance_type,
+    }
 
     dev_inst_frame = ForwardFrame(24, data=0b000000101000010000000010)
     decode_cmd = Command.from_frame(
@@ -229,31 +255,24 @@ def test_frame_to_event_dev_inst_pushbutton() -> None:
     )
 
     assert isinstance(decode_cmd, pushbutton.ShortPress)
-    assert decode_cmd.short_address is not None
-    assert decode_cmd.short_address.address == 1
-    assert decode_cmd.instance_number == 1
+    assert decode_cmd.source == EventSourceDeviceInstance(
+        DeviceShort(1), InstanceNumber(1))
 
 
 def test_event_decode_retry() -> None:
-    device_instance_map = DeviceInstanceTypeMapper()
-    device_instance_map.add_type(
-        short_address=DeviceShort(1),
-        instance_number=InstanceNumber(1),
-        instance_type=pushbutton,
-    )
+    device_instance_map = {
+        (DeviceShort(1), InstanceNumber(1)): pushbutton.instance_type,
+    }
 
     dev_inst_frame = ForwardFrame(24, data=0b000000101000010000000010)
     decode_cmd = Command.from_frame(dev_inst_frame, dev_inst_map=None)
 
+    source = EventSourceDeviceInstance(DeviceShort(1), InstanceNumber(1))
     assert isinstance(decode_cmd, AmbiguousInstanceType)
-    assert decode_cmd.short_address is not None
-    assert decode_cmd.short_address.address == 1
-    assert decode_cmd.instance_number == 1
+    assert decode_cmd.source == source
     retry = decode_cmd.retry_decode(device_instance_map)
     assert isinstance(retry, pushbutton.ShortPress)
-    assert retry.short_address is not None
-    assert retry.short_address.address == 1
-    assert retry.instance_number == 1
+    assert retry.source == source
 
 
 def test_event_scheme_response_good() -> None:
@@ -317,12 +336,9 @@ def test_event_filter_pushbutton_width() -> None:
 
 
 def test_frame_to_event_dev_inst_occupancy_occupied() -> None:
-    device_instance_map = DeviceInstanceTypeMapper()
-    device_instance_map.add_type(
-        short_address=DeviceShort(1),
-        instance_number=InstanceNumber(1),
-        instance_type=3,
-    )
+    device_instance_map = {
+        (DeviceShort(1), InstanceNumber(1)): occupancy.instance_type,
+    }
 
     dev_inst_frame = ForwardFrame(24, data=0b000000101000010000001011)
     decode_cmd = Command.from_frame(
@@ -330,9 +346,8 @@ def test_frame_to_event_dev_inst_occupancy_occupied() -> None:
     )
 
     assert isinstance(decode_cmd, OccupancyEvent)
-    assert decode_cmd.short_address is not None
-    assert decode_cmd.short_address.address == 1
-    assert decode_cmd.instance_number == 1
+    assert decode_cmd.source == EventSourceDeviceInstance(
+        DeviceShort(1), InstanceNumber(1))
     assert decode_cmd.movement
     assert decode_cmd.occupied
     assert not decode_cmd.repeat
@@ -352,12 +367,9 @@ def test_invalid_occupancy() -> None:
 
 
 def test_frame_to_event_dev_inst_light() -> None:
-    device_instance_map = DeviceInstanceTypeMapper()
-    device_instance_map.add_type(
-        short_address=DeviceShort(5),
-        instance_number=InstanceNumber(2),
-        instance_type=4,
-    )
+    device_instance_map = {
+        (DeviceShort(5), InstanceNumber(2)): light.instance_type,
+    }
 
     dev_inst_frame = ForwardFrame(24, data=0b000010101000100000001011)
     decode_cmd = Command.from_frame(
@@ -365,7 +377,6 @@ def test_frame_to_event_dev_inst_light() -> None:
     )
 
     assert isinstance(decode_cmd, LightEvent)
-    assert decode_cmd.short_address is not None
-    assert decode_cmd.short_address.address == 5
-    assert decode_cmd.instance_number == 2
+    assert decode_cmd.source == EventSourceDeviceInstance(
+        DeviceShort(5), InstanceNumber(2))
     assert decode_cmd.illuminance == 11

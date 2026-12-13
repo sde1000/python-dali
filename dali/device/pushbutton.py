@@ -5,11 +5,11 @@ Push buttons"
 from __future__ import annotations
 
 from typing import Optional
-from dali import command
+from dali import command, address
 from dali.device import general
 
 # "1" corresponds with "Part 301", as per Table 4 of IEC 62386 part 103
-instance_type = 1
+instance_type = address.InstanceType(1)
 
 
 class _PushbuttonEvent(general._Event):
@@ -21,16 +21,30 @@ class _PushbuttonEvent(general._Event):
     """
 
     # "1" corresponds with "Part 301", as per Table 4 of IEC 62386 part 103
-    _instance_type = instance_type
+    instance_type = instance_type
     _event_classes: dict[int, type[_PushbuttonEvent]] = {}
+    _event_info: int = -1
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
-        cls._event_classes[cls._event_info] = cls
+        if cls._event_info != -1:
+            cls._event_classes[cls._event_info] = cls
+
+    def __init__(self, source: address.EventSource) -> None:
+        if self._event_info == -1:
+            raise TypeError("_PushbuttonEvent is an abtract base class")
+        super().__init__(source, self._event_info)
 
     @classmethod
-    def from_event_data(cls, event_data: int) -> Optional[type[_PushbuttonEvent]]:
-        return cls._event_classes.get(event_data)
+    def from_event_info(
+        cls, source: address.EventSource, event_info: int
+    ) -> Optional[_PushbuttonEvent]:
+        if event_info in cls._event_classes:
+            return cls._event_classes[event_info](source)
+        return None
+
+    def __str__(self) -> str:
+        return f"{self.__class__.__name__}({self.source})"
 
 
 ###############################################################################

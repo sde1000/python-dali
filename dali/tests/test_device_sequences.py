@@ -27,6 +27,7 @@ from dali.device.sequences import (
     SetEventFilters,
     SetEventSchemes,
     query_input_value,
+    AutodiscoverDITM,
 )
 from dali.frame import BackwardFrame, BackwardFrameError
 from dali.tests import fakes
@@ -48,10 +49,9 @@ def fakes_bus(fake_devices: list[fakes.BusUnit]) -> fakes.Bus:
 
 
 def test_device_autodiscover_good(fakes_bus: fakes.Bus) -> None:
-    dev_inst_map = DeviceInstanceTypeMapper()
-    fakes_bus.run_sequence(dev_inst_map.autodiscover())
+    dev_inst_map = fakes_bus.run_sequence(AutodiscoverDITM())
     # There are 4 instances on each fake device, and 3 devices, so 12 in total
-    assert len(dev_inst_map.mapping) == 12
+    assert len(dev_inst_map) == 12
 
 
 class DeviceFakeError(fakes.Device):
@@ -62,7 +62,6 @@ class DeviceFakeError(fakes.Device):
 def test_device_autodiscover_dont_skip_bad(
         fake_devices: list[fakes.BusUnit]) -> None:
     fakes_bus = fakes.Bus(fake_devices)
-    dev_inst_map = DeviceInstanceTypeMapper()
     # Add an extra fake device, one with an error bit set
     fake_devices.append(
         DeviceFakeError(DeviceShort(3), memory_banks=(fakes.FakeBank0,))
@@ -73,9 +72,10 @@ def test_device_autodiscover_dont_skip_bad(
     assert isinstance(rsp, QueryDeviceStatusResponse)
     assert rsp.input_device_error
 
-    fakes_bus.run_sequence(dev_inst_map.autodiscover())
-    # The mere fact that a device has "inputDeviceError" set does not mean it is not usable
-    assert len(dev_inst_map.mapping) == 16
+    dev_inst_map = fakes_bus.run_sequence(AutodiscoverDITM())
+    # The mere fact that a device has "inputDeviceError" set does not
+    # mean it is not usable
+    assert len(dev_inst_map) == 16
 
 
 class DeviceNoInstances(fakes.Device):
@@ -85,15 +85,14 @@ class DeviceNoInstances(fakes.Device):
 def test_device_autodiscover_skip_no_instances(
         fake_devices: list[fakes.BusUnit]) -> None:
     fakes_bus = fakes.Bus(fake_devices)
-    dev_inst_map = DeviceInstanceTypeMapper()
     # Add an extra fake device, one with an error bit set
     fake_devices.append(
         DeviceNoInstances(DeviceShort(3), memory_banks=(fakes.FakeBank0,))
     )
 
-    fakes_bus.run_sequence(dev_inst_map.autodiscover())
+    dev_inst_map = fakes_bus.run_sequence(AutodiscoverDITM())
     # One device has no instances to count
-    assert len(dev_inst_map.mapping) == 12
+    assert len(dev_inst_map) == 12
 
 
 def test_device_autodiscover_retries_collided_status(
@@ -123,7 +122,7 @@ def test_device_autodiscover_retries_collided_status(
     fakes_bus.run_sequence(dev_inst_map.autodiscover())
 
     assert fakes_bus.collided
-    assert any(addr == 0 for addr, _instance in dev_inst_map.mapping)
+    assert any(addr == DeviceShort(0) for addr, _ in dev_inst_map.mapping)
     assert len(dev_inst_map.mapping) == 12
 
 
@@ -175,7 +174,8 @@ def test_device_autodiscover_caps_instance_count(
     fakes_bus.run_sequence(dev_inst_map.autodiscover())
 
     # Device 0's four real instances are still found despite the bogus count.
-    assert sum(1 for addr, _instance in dev_inst_map.mapping if addr == 0) == 4
+    assert sum(addr == DeviceShort(0)
+               for addr, _instance in dev_inst_map.mapping) == 4
     assert len(dev_inst_map.mapping) == 12
 
 

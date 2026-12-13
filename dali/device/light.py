@@ -4,52 +4,37 @@ Light sensor"
 """
 from __future__ import annotations
 
-from typing import Optional
-from dali import command, frame
+from dali import command, address
 from dali.device import general
 
 # "4" corresponds with "Part 304", as per Table 4 of IEC 62386 part 103
-instance_type = 4
+instance_type = address.InstanceType(4)
 
 
 class LightEvent(general._Event):
-    """
-    Encodes and decodes messages defined in IEC 62386 part 304
+    """Encodes and decodes messages defined in IEC 62386 part 304
 
-    Light Events contain just a simple integer of the relative illuminance, with
-    10 bit resolution. Note that the illuminance value is a relative value, and
-    does not represent absolute lux values.
+    Light Events contain just a simple integer of the relative
+    illuminance, with 10 bit resolution taking up the whole of the
+    event_info field. Note that the illuminance value is a relative
+    value, and does not represent absolute lux values.
     """
 
     # "4" corresponds with "Part 304", as per Table 4 of IEC 62386 part 103
-    _instance_type = instance_type
+    instance_type = instance_type
 
-    # Event info is set based the illuminance value
-    _event_info = 0
+    def __init__(self, source: address.EventSource,
+                 illuminance: int) -> None:
+        super().__init__(source, illuminance)
 
     @classmethod
-    def from_event_data(cls, event_data: int) -> type[LightEvent]:
-        # There is only one class for LightEvent, which contains the illuminance
-        return LightEvent
-
-    @property
-    def event_data(self) -> int:
-        return self._event_info
-
-    def _set_event_data(self, set_data: Optional[int],
-                        set_frame: frame.Frame) -> None:
-        if not isinstance(set_data, int):
-            raise ValueError("LightEvent requires 'data' to be set as an 'int'")
-
-        # Store the data as the "event info"
-        self._event_info = set_data
-
-        # Encode the data bits into the frame
-        set_frame[9:0] = set_data
+    def from_event_info(cls, source: address.EventSource,
+                        event_info: int) -> LightEvent:
+        return cls(source, event_info)
 
     @property
     def illuminance(self) -> int:
-        return self._event_info
+        return self.event_info
 
 
 ###############################################################################

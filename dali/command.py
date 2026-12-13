@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional, Protocol, Literal, Generic, Any, Sequence, TypeVar
+from typing import Optional, TypeAlias, Literal, Generic, Any, Sequence, TypeVar
 from abc import ABC, abstractmethod
 from enum import IntEnum
 from dali import address
@@ -11,15 +11,9 @@ from dali.exceptions import MissingResponse
 from dali.exceptions import ResponseError
 
 
-# Device Instance Type Mapper
-class DITM(Protocol):
-    def get_type(
-            self,
-            *,
-            short_address: address.DeviceShort,
-            instance_number: address.InstanceNumber,
-    ) -> Optional[int]:
-        ...
+# Device Instance Type Map
+DITM: TypeAlias = dict[
+    tuple[address.DeviceShort, address.InstanceNumber], address.InstanceType]
 
 
 T = TypeVar("T")

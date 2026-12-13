@@ -1,8 +1,10 @@
 """Tests for IEC 62386 part 306 general sensor support."""
 
-from dali.address import DeviceShort, InstanceNumber
+from dali.address import DeviceShort, InstanceNumber, InstanceType, \
+    EventSourceDevice
 from dali.device import general, general_sensor
 from dali.device.general_sensor import (
+    instance_type,
     GeneralSensorEvent,
     MeasurementVariable,
     QuantityName,
@@ -13,9 +15,7 @@ from dali.device.general_sensor import (
 def test_measurement_event_round_trip() -> None:
     """Test encoding and decoding a measurement event."""
     event = GeneralSensorEvent(
-        short_address=DeviceShort(3),
-        data=0x155,
-    )
+        EventSourceDevice(DeviceShort(3), instance_type), 0x155)
 
     assert event.measured_value == 0x155
     decoded = general._Event.from_frame(event.frame)
@@ -25,7 +25,8 @@ def test_measurement_event_round_trip() -> None:
 
 def test_non_measurement_event_is_not_general_sensor() -> None:
     """Test Part 306 alarm/reserved payloads are not measurement events."""
-    assert GeneralSensorEvent.from_event_data(0x001) is None
+    assert GeneralSensorEvent.from_event_info(
+        EventSourceDevice(DeviceShort(3), instance_type), 0x001) is None
 
 
 def test_measurement_variable_command() -> None:
@@ -39,7 +40,7 @@ def test_measurement_variable_command() -> None:
 
 def test_part_306_constants() -> None:
     """Test normative quantity and unit constants."""
-    assert general_sensor.instance_type == 6
+    assert general_sensor.instance_type == InstanceType(6)
     assert MeasurementVariable.QUANTITY_NAME.value == 0x1E
     assert QuantityName.TEMPERATURE.value == 26
     assert QuantityName.RELATIVE_HUMIDITY.value == 29

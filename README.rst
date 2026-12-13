@@ -79,11 +79,15 @@ Library structure
 
     - ``general`` - Commands and events from part 103
 
-    - ``helpers`` - Useful functions and classes for working with DALI control devices
+    - ``general_sensors`` - Commands and events from part 306
 
-    - ``occupancy`` - Commands from part 303
+    - ``helpers`` - Useful functions and classes for working with DALI control devices (deprecated)
 
-    - ``pushbutton`` - Commands from part 301
+    - ``light`` -- Commands and events from part 304
+
+    - ``occupancy`` - Commands and events from part 303
+
+    - ``pushbutton`` - Commands and events from part 301
 
     - ``sequences`` - Packaged sequences for working with DALI control devices
 

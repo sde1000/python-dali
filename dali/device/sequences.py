@@ -7,7 +7,9 @@ from typing import Optional, Literal, Iterable
 import inspect
 import warnings
 
-from dali.address import DeviceBroadcast, DeviceShort, InstanceNumber
+from dali.frame import BackwardFrameError
+from dali.address import DeviceBroadcast, DeviceShort, \
+    InstanceNumber, InstanceType
 from dali.device.general import (
     DTR0,
     DTR1,
@@ -26,6 +28,9 @@ from dali.device.general import (
     QueryEventFilterM,
     QueryEventScheme,
     QueryEventSchemeResponse,
+    QueryNumberOfInstances,
+    QueryInstanceEnabled,
+    QueryInstanceType,
     Randomise,
     SearchAddrH,
     SearchAddrL,
@@ -41,6 +46,7 @@ from dali.device.general import (
 )
 from dali.exceptions import DALISequenceError, ProgramShortAddressFailure
 from dali.sequences import progress, sleep, DALISequence
+from dali.command import DITM
 
 
 def SetEventSchemes(
@@ -408,3 +414,114 @@ def Commissioning(
 
     yield progress(message="Addressing complete")
     return used_addresses
+
+
+def AutodiscoverDITM(
+        addresses: int | tuple[int, int] | Iterable[int] = (0, 63),
+        quiescent_settle: float = 0.2,
+        status_attempts: int = 3,
+) -> DALISequence[DITM]:
+    """Retrieve device instance types from a bus
+
+    A sequence to scan a DALI bus for control device instances,
+    and query their types. This information is returned as a dictionary
+    of (short address, instance number) -> instance type
+
+    This dictionary can be passed to Command.from_frame for use in
+    decoding "Device/Instance" event messages.
+
+    :param addresses: Optional specifier of which addresses to
+    scan. Can either be a single int, in which case all addresses from
+    zero to that value will be scanned; or can be a tuple in the form
+    (start, end), in which case all addresses between the provided
+    values will be scanned; or finally can be an iterable of ints in
+    which case each address, in the iterator will be scanned.
+
+    :param quiescent_settle: Seconds to wait after entering quiescent
+    mode before probing, so an event frame already in flight does not
+    corrupt the first address probe.
+
+    :param status_attempts: How many times to probe an address whose
+    status reply collides with a spontaneous event before treating it
+    as empty.
+    """
+    ditm: DITM = {}
+
+    # Use quiescent mode to reduce bus contention from input devices
+    yield StartQuiescentMode(DeviceBroadcast())
+
+    # Quiescent mode is not instant and an input device may already have an
+    # event frame in flight. Let the bus settle so the first probe is not
+    # corrupted by a colliding backward frame, which would otherwise make a
+    # present device look absent.
+    if quiescent_settle:
+        yield sleep(quiescent_settle)
+
+    if isinstance(addresses, int):
+        addresses = (n for n in range(0, addresses))
+    elif isinstance(addresses, tuple) and len(addresses) == 2:
+        addresses = (n for n in range(addresses[0], addresses[1] + 1))
+
+    for addr_int in addresses:
+        addr = DeviceShort(addr_int)
+
+        # Check that the device exists and responds. A framing
+        # error means a device answered but its backward frame
+        # collided with a spontaneous event, so retry; a missing
+        # response means the address is empty, so stop probing it
+        # immediately.
+        for _attempt in range(status_attempts):
+            rsp = yield QueryDeviceStatus(device=addr)
+            assert isinstance(rsp, QueryDeviceStatus.response)
+            if rsp.valid:
+                break
+            if not isinstance(getattr(rsp, "raw_value", None),
+                              BackwardFrameError):
+                break
+        assert isinstance(rsp, QueryDeviceStatus.response)
+        if not rsp.valid:
+            continue
+        # Make sure the status is OK
+        if rsp.short_address_is_mask \
+           or rsp.reset_state:
+            continue
+
+        # Find out how many instances the device has
+        rsp = yield QueryNumberOfInstances(device=addr)
+        assert isinstance(rsp, QueryNumberOfInstances.response)
+        if not rsp.valid:
+            continue
+        # Instance numbers are 0..31 (IEC 62386-103), so a device can have
+        # at most 32 instances. Cap the count defensively: a device
+        # reporting more, or a value corrupted by a colliding event frame,
+        # would otherwise build an out-of-range InstanceNumber and abort the
+        # whole scan. Non-existent instances are skipped when they do not
+        # respond to QueryInstanceEnabled below.
+        num_inst = min(rsp.value, 32)
+
+        # For each instance, check it is enabled and then query the type
+        for inst_int in range(num_inst):
+            inst = InstanceNumber(inst_int)
+            rsp = yield QueryInstanceEnabled(device=addr, instance=inst)
+            assert isinstance(rsp, QueryInstanceEnabled.response)
+            if not rsp.valid:
+                continue
+            if not rsp.value:
+                # Skip if not enabled
+                continue
+            rsp = yield QueryInstanceType(device=addr, instance=inst)
+            assert isinstance(rsp, QueryInstanceType.response)
+            if not rsp.valid:
+                continue
+
+            yield progress(
+                message=f"A²{addr_int} I{inst_int} type: {rsp.value}"
+            )
+
+            # Add the type to the device/instance map
+            ditm[(addr, inst)] = InstanceType(rsp.value)
+
+    # End quiescent mode
+    yield StopQuiescentMode(DeviceBroadcast())
+
+    return ditm

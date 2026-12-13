@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Optional
 from enum import IntEnum
 
-from dali import command, frame
+from dali import command, address
 from dali.device import general
 
 # IEC 62386-306 instance type.
-instance_type = 6
+instance_type = address.InstanceType(6)
 
 
 class MeasurementVariable(IntEnum):
@@ -193,34 +193,31 @@ class QuantityName(IntEnum):
 
 
 class GeneralSensorEvent(general._Event):
-    """A Part 306 measured-value event."""
+    """A Part 306 measured-value event
 
-    _instance_type = instance_type
-    _event_info = 0x20000
+    The measurement is encoded as the least-significant nine bits of
+    the 10-bit event information. The top bit of the event information
+    must be set.
+
+    XXX Question for someone with a copy of Part 306: what does the
+    top bit being clear mean?
+    """
+
+    instance_type = instance_type
+
+    def __init__(self, source: address.EventSource, measurement: int) -> None:
+        if measurement < 0 or measurement > 0x1ff:
+            raise ValueError("measurement range is 0..0x1ff")
+        self.measured_value = measurement
+        super().__init__(source, measurement | 0x200)
 
     @classmethod
-    def from_event_data(
-            cls, event_data: int
-    ) -> Optional[type[GeneralSensorEvent]]:
-        """Return this event class for a measurement event."""
-        return cls if event_data & 0x200 else None
-
-    @property
-    def measured_value(self) -> int:
-        """Return the 9-bit measured-value event payload."""
-        return self.event_data & 0x1FF
-
-    @property
-    def event_data(self) -> int:
-        """Return the encoded event information."""
-        return self._event_info
-
-    def _set_event_data(self, set_data: int, set_frame: frame.Frame) -> None:
-        """Encode the measured value into a Part 306 event frame."""
-        if not isinstance(set_data, int) or not 0 <= set_data <= 0x3FF:
-            raise ValueError("GeneralSensorEvent requires 9-bit event data")
-        self._event_info = 0x200 | (set_data & 0x1FF)
-        set_frame[9:0] = self._event_info
+    def from_event_info(
+            cls, source: address.EventSource, event_info: int
+    ) -> Optional[GeneralSensorEvent]:
+        if event_info & 0x200:
+            return cls(source, event_info & 0x1ff)
+        return None
 
 
 class InstanceEventFilter(general.InstanceEventFilter):

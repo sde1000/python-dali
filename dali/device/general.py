@@ -50,8 +50,8 @@ interpreted as an "UnknownEvent" object.
 from __future__ import annotations
 
 import warnings
-from enum import IntEnum, IntFlag
-from typing import Any, Optional, Type
+from enum import IntFlag
+from typing import Optional
 
 from dali import address, command, frame
 
@@ -795,7 +795,7 @@ class _StandardInstanceCommand(_DeviceCommand):
 
         super().__init__(f)
 
-    _opcodes: dict[int, Type[_StandardInstanceCommand]] = dict()
+    _opcodes: dict[int, type[_StandardInstanceCommand]] = dict()
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__(register_decoder=False)
@@ -1054,22 +1054,15 @@ class QueryInstanceGroup2(_StandardInstanceCommand):
     _opcode = 0x8A
 
 
-class EventScheme(IntEnum):
-    """Event Addressing Scheme setting values, as defined in Part 103 Table 8
-    """
-
-    instance = 0         # Instance type and number
-    device = 1           # Short address and instance type
-    device_instance = 2  # Short address and instance number
-    device_group = 3     # Device group and instance type
-    instance_group = 4   # Instance group and instance type
+# The EventScheme enum used to be defined here
+EventScheme = address.EventScheme
 
 
 class QueryEventSchemeResponse(command.EnumResponse):
     """A response object corresponding to a QueryEventScheme message
     """
 
-    enumerator = EventScheme
+    enumerator = address.EventScheme
 
 
 class QueryEventScheme(_StandardInstanceCommand):
@@ -1581,12 +1574,56 @@ class DTR2DTR1(_SpecialDeviceCommandTwoParam):
     uses_dtr2 = True
 
 
-# XXX how should we represent a Device power cycle event (part 103
-# section 9.6.2) ?
+class DevicePowerCycleEvent(command.Command):
+    """A control device has been power cycled
+
+    If the control device has a short address, this will be included
+    in the event message.
+
+    If the control device is a member of at least one device group,
+    the lowest group number will be included in the event message.
+    """
+    _framesize = 24
+
+    def __init__(self, short_address: Optional[address.DeviceShort] = None,
+                 group: Optional[address.DeviceGroup] = None):
+        f = frame.ForwardFrame(24, 0xfee000)
+        if short_address:
+            f[6] = True
+            f[5:0] = short_address.address
+        if group:
+            f[12] = True
+            f[11:7] = group.group
+        super().__init__(f)
+
+    @classmethod
+    def from_frame(
+        cls, f: frame.ForwardFrame, devicetype: Optional[int] = None,
+        dev_inst_map: Optional[command.DITM] = None
+    ) -> Optional[DevicePowerCycleEvent]:
+        short_address: Optional[address.DeviceShort]
+        group: Optional[address.DeviceGroup]
+        if f[23:13] == 0x7f7:
+            if f[6]:
+                short_address = address.DeviceShort(f[5:0])
+            else:
+                # If bit 6 is not set, bits 5:0 must be clear
+                if f[5:0] != 0:
+                    return None
+                short_address = None
+            if f[12]:
+                group = address.DeviceGroup(f[11:7])
+            else:
+                # If bit 12 is not set, bits 11:7 must be clear
+                if f[11:7] != 0:
+                    return None
+                group = None
+            return cls(short_address, group)
+        return None
 
 
 class _Event(command.Command):
-    """An event message from a control device
+    """An event has occurred or a measurement has changed
 
     Event messages are sent by control devices to indicate an event
     has occurred (for example a button press) or a measurement has
@@ -1600,8 +1637,12 @@ class _Event(command.Command):
     - 3: Device group and instance type
     - 4: Instance group and instance type
 
-    These event schemes are listed in the EventScheme enum.
+    These are all represented by subclasses of dali.address.EventSource
+
+    Subclasses of _Event don't implement their own from_frame()
+    method; instead they implement from_event_info().
     """
+    _framesize = 24
 
     # 'enabled_by' optionally holds a reference to an element in an
     # enum which, when used with the appropriate 'SetEventFilter'
@@ -1610,317 +1651,95 @@ class _Event(command.Command):
     # relationship between class and event type.
     enabled_by: Optional[InstanceEventFilter] = None
 
-    _framesize = 24
     # '__init_subclass__()' will add to this dict to maintain a
     # mapping of 'instance type' codes to the Python class which
     # implements that type
-    _instance_types: dict[int, type[_Event]] = {}
+    _instance_types: dict[address.InstanceType, type[_Event]] = {}
 
-    # Identifying information, not all will be present for each message
-    _short_address: Optional[address.DeviceShort] = None
-    _instance_number = None
-    _instance_group = None
-    _device_group = None
     # Instance Type and Event Info will be overridden in subclasses
-    _instance_type: Optional[int] = None
-    _event_info = -1
+    instance_type: Optional[address.InstanceType] = None
 
-    def __init__(
-        self,
-        *,
-        short_address: Optional[address.DeviceShort] = None,
-        instance_number: Optional[int] = None,
-        instance_group: Optional[int] = None,
-        device_group: Optional[int] = None,
-        data: Any = None,
-    ) -> None:
-        if isinstance(self, (AmbiguousInstanceType, UnknownEvent)):
-            # Start with an empty frame for these edge-case types, the rest will
-            # be filled in later to make the frame survive a round-trip
-            f = frame.ForwardFrame(24, 0)
-        elif self._event_info == -1:
-            raise NotImplementedError
-        else:
-            f = frame.ForwardFrame(24, self._event_info)
-
-        if short_address is not None:
-            # If specifying short address, the instance type is implicitly known
-            # already through the class type. Other properties are not allowed.
-            if device_group is not None:
-                raise ValueError(
-                    "Must not specify 'device group' with 'short address'"
-                )
-            elif instance_group is not None:
-                raise ValueError(
-                    "Must not specify 'instance group' with 'short address'"
-                )
-
-            if instance_number is None:
-                # Using "Device" scheme
-                f[14:10] = self.instance_type
-                # 'Device' scheme: bit 23 = 0, bit 15 = 0
-                f[23] = False
-                f[15] = False
-            else:
-                # Using "Device/Instance" scheme
-                self._instance_number = instance_number
-                f[14:10] = instance_number
-                # 'Device/Instance' scheme: bit 23 = 0, bit 15 = 1
-                f[23] = False
-                f[15] = True
-
-            if isinstance(short_address, address.DeviceShort):
-                self._short_address = short_address
-            else:
-                warnings.warn("Passing short_address as an int to an Event "
-                              "is no longer supported", DeprecationWarning,
-                              stacklevel=2)
-                self._short_address = address.DeviceShort(short_address)
-            assert self.short_address is not None
-            self.short_address.add_to_frame(f)
-
-        elif device_group is not None:
-            # If specifying device group, the instance type is implicitly
-            # known already through the class type. Other properties are not
-            # allowed.
-            if instance_number is not None:
-                raise ValueError(
-                    "Must not specify 'instance number' with 'device group'"
-                )
-            elif instance_group is not None:
-                raise ValueError(
-                    "Must not specify 'instance group' with 'device group'"
-                )
-            self._device_group = device_group
-            # In the 'device group' scheme, the instance type is in bits 14:10
-            f[14:10] = self.instance_type
-            # Then the device group is bits 21:17
-            f[21:17] = device_group
-            # 'device group' scheme: bit 23 = 1, bit 22 = 0, bit 15 = 0
-            f[23] = True
-            f[22] = False
-            f[15] = False
-
-        elif instance_group is not None:
-            # If specifying instance group, the instance type is implicitly
-            # known already through the class type. Other properties are not
-            # allowed.
-            if instance_number is not None:
-                raise ValueError(
-                    "Must not specify 'instance number' with 'instance group'"
-                )
-            self._instance_group = instance_group
-            # In the 'instance group' scheme, the instance type is in bits 14:10
-            f[14:10] = self.instance_type
-            # Then the instance group is in bits 21:17
-            f[21:17] = instance_group
-            # 'instance group' scheme: bit 23 = 1, bit 22 = 1, bit 15 = 0
-            f[23] = True
-            f[22] = True
-            f[15] = False
-
-        elif instance_number is not None:
-            # If specifying instance number, the instance type is implicitly
-            # known already through the class type. Other properties are not
-            # allowed, these have been checked already in the previous
-            # statements.
-            self._instance_number = instance_number
-            # In the 'instance' scheme, the instance type is in bits 21:17
-            f[21:17] = self.instance_type
-            # Then the instance number is in bits 14:10
-            f[14:10] = instance_number
-            # 'instance' scheme: bit 23 = 1, bit 22 = 0, bit 15 = 1
-            f[23] = True
-            f[22] = False
-            f[15] = True
-
-        else:
-            raise ValueError(
-                "No valid combination of 'instance number', 'short address', "
-                "'device group' or 'instance group'"
-            )
-
-        # Each instance type has a class that knows what to do to handle data
-        self._set_event_data(data, f)
-
+    def __init__(self,
+                 source: address.EventSource,
+                 event_info: int = 0) -> None:
+        self.source = source
+        if self.instance_type and hasattr(source, "instance_type") \
+           and source.instance_type != self.instance_type:
+            raise ValueError("source.instance_type does not match")
+        if event_info < 0 or event_info > 0x3ff:
+            raise ValueError("event_info must be in the range 0..0x3ff")
+        self.event_info = event_info
+        f = frame.ForwardFrame(24, event_info)
+        source.add_to_frame(f)
         super().__init__(f)
-
-    def _set_event_data(
-            self,
-            set_data: Any,
-            set_frame: frame.ForwardFrame) -> None:
-        """
-        Overridden in subclasses which have data to include in the 10 bits of
-        event information, by default does nothing
-        """
-        return
-
-    @property
-    def event_data(self) -> Any:
-        """
-        Overridden in subclasses which have data, primarily used to format
-        data in a suitable way for the __repr__ method
-        """
-        return
-
-    @property
-    def short_address(self) -> Optional[address.DeviceShort]:
-        return self._short_address
-
-    @property
-    def instance_type(self) -> int:
-        assert self._instance_type is not None
-        return self._instance_type
-
-    @property
-    def device_group(self) -> Optional[int]:
-        return self._device_group
-
-    @property
-    def instance_group(self) -> Optional[int]:
-        return self._instance_group
-
-    @property
-    def instance_number(self) -> Optional[int]:
-        return self._instance_number
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__(register_decoder=False)
-        # Don't register UnknownEvent, no message should be decoded as this
-        if cls.__name__ == "UnknownEvent":
-            return
-        if cls._instance_type is not None:
-            cls._instance_types[cls._instance_type] = cls
-
-    @classmethod
-    def get_instance_type_class(
-        cls, instance_type: int
-    ) -> Optional[type[_Event]]:
-        return cls._instance_types.get(instance_type)
-
-    @classmethod
-    def from_event_data(cls, event_data: int) -> Optional[type[_Event]]:
-        """
-        Takes a given set of event data, and returns a class which is
-        intended to contain that data. For some event types this might just
-        be a mapping, i.e. for events where each possible value represents a
-        different event. For some other events which have data, the returned
-        class could be the same for multiple data.
-
-        If the event_data is not valid, returns None.
-        """
-        raise NotImplementedError(
-            "'from_event_data()' must be implemented in a subclass"
-        )
+        if cls.instance_type is not None:
+            # We only register the first subclass we see that declares
+            # responsibility for an instance type
+            if cls.instance_type not in cls._instance_types:
+                cls._instance_types[cls.instance_type] = cls
 
     @classmethod
     def from_frame(
         cls, f: frame.ForwardFrame, devicetype: Optional[int] = None,
         dev_inst_map: Optional[command.DITM] = None
     ) -> Optional[_Event]:
-        # In 24-bit frames, bit 16 is 0 for "events"
-        if f[16] != 0:
+        instance_type: Optional[address.InstanceType]
+        source = address.EventSource.from_frame(f)
+        if not source:
             return None
+        event_info = f[9:0]
 
-        short_address = None
-        instance_number = None
-        instance_group = None
-        instance_type = None
-        device_group = None
-        data = f[9:0]
+        match source:
+            case address.EventSourceDeviceInstance():
+                # This source type is the only one with no instance_type;
+                # look it up in the DITM if one is provided.
+                if dev_inst_map:
+                    instance_type = dev_inst_map[
+                        (source.short_address, source.instance_number)]
+                else:
+                    instance_type = None
+            case (address.EventSourceInstance()
+                  | address.EventSourceDevice()
+                  | address.EventSourceDeviceGroup()
+                  | address.EventSourceInstanceGroup()):
+                instance_type = source.instance_type
 
-        # Refer to Part 103 Table 3, Event Scheme / Source identification
-        if f[23] == 0 and f[15] == 0:
-            # "Device", has short address and instance type. This means the
-            # event information can be decoded without further context.
-            instance_type = f[14:10]
-            short_address = address.DeviceShort(f[22:17])
-        elif f[23] == 0 and f[15] == 1:
-            # "Device/instance", has short address and instance number.
-            # NOTE: Further contextual information is needed to decode,
-            # since the event information cannot be inferred just from this
-            # message alone!
-            instance_number = f[14:10]
-            short_address = address.DeviceShort(f[22:17])
+        if instance_type is None:
+            return AmbiguousInstanceType(source, event_info)
 
-            if dev_inst_map is not None:
-                instance_type = dev_inst_map.get_type(
-                    short_address=short_address,
-                    instance_number=address.InstanceNumber(instance_number)
-                )
-            else:
-                instance_type = None
-            if instance_type is None:
-                # Since this message can't be handled, even though we know it
-                # is some sort of event message, return an
-                # 'AmbiguousInstanceType'
-                return AmbiguousInstanceType(
-                    short_address=short_address,
-                    instance_number=instance_number,
-                    data=data,
-                )
-        elif f[23] == 1 and f[22] == 0 and f[15] == 0:
-            # "Device group", has device group and instance type. The event
-            # information can be decoded without further context.
-            instance_type = f[14:10]
-            device_group = f[21:17]
-        elif f[23] == 1 and f[22] == 0 and f[15] == 1:
-            # "Instance", has instance type and instance number. The event
-            # information can be decoded without further context.
-            instance_type = f[21:17]
-            instance_number = f[14:10]
-        elif f[23] == 1 and f[22] == 1 and f[15] == 0:
-            # "Instance group", has instance group and instance type. The event
-            # information can be decoded without further context.
-            instance_type = f[14:10]
-            instance_group = f[21:17]
-        else:
-            # This message is not an event message
-            return None
+        cls_it = cls._instance_types.get(instance_type)
 
-        instance_type_class = cls.get_instance_type_class(instance_type)
-        if instance_type_class is not None:
-            event_type = instance_type_class.from_event_data(data)
-            if event_type is not None:
-                return event_type(
-                    short_address=short_address,
-                    instance_number=instance_number,
-                    instance_group=instance_group,
-                    device_group=device_group,
-                    data=data,
-                )
+        if not cls_it:
+            # We don't have an implementation for this instance type;
+            # we have to use UnknownEvent instead
+            return UnknownEvent(source, event_info, instance_type)
 
-        # Even though we know this is an event message of some sort, there
-        # seemingly isn't the code to handle it
-        return UnknownEvent(
-            instance_type=instance_type,
-            short_address=short_address,
-            instance_number=instance_number,
-            instance_group=instance_group,
-            device_group=device_group,
-            data=data,
-        )
+        event = cls_it.from_event_info(source, event_info)
 
-    def __str__(self) -> str:
-        return self.__repr__()
+        if event:
+            return event
+
+        # The instance type implementation refused to decode the event
+        # info; we have to use UnknownEvent instead
+        return UnknownEvent(source, event_info, instance_type)
+
+    @classmethod
+    def from_event_info(
+            cls, source: address.EventSource,
+            event_info: int
+    ) -> Optional[_Event]:
+        # Return an Event object instance from a source and event_info
+        # The class already knows its instance type
+        # XXX this should be an @abstractmethod; add this once the
+        # Command class hierarchy has ABCMeta
+        ...
 
     def __repr__(self) -> str:
-        rep_str = f"{self.__class__.__name__}("
-        if self.short_address:
-            rep_str += f"short_address={self.short_address.address}, "
-        if self.instance_number is not None:
-            rep_str += f"instance_number={self.instance_number}, "
-        if self.instance_group is not None:
-            rep_str += f"instance_group={self.instance_group}, "
-        if self.device_group is not None:
-            rep_str += f"device_group={self.device_group}, "
-        if self.event_data is not None:
-            rep_str += f"data={self.event_data}, "
-        # Remove the final ", " characters
-        rep_str = rep_str[:-2]
-        rep_str += ")"
-
-        return rep_str
+        return f"{self.__class__.__name__}({self.source!r}, " \
+            f"{self.event_info!r})"
 
 
 class UnknownEvent(_Event):
@@ -1929,24 +1748,10 @@ class UnknownEvent(_Event):
     in this library
     """
 
-    def __init__(self, instance_type: int = 0, **kwargs: Any) -> None:
-        self._instance_type = instance_type
-        super().__init__(**kwargs)
-
-    def _set_event_data(self, set_data: Optional[int],
-                        set_frame: frame.Frame) -> None:
-        """
-        Even though the event information can't be decoded because the
-        event type is not understood, the information can still be stored into
-        the frame
-        """
-        if set_data is not None:
-            self._unhandled_data = set_data
-            set_frame[9:0] = set_data
-
-    @property
-    def event_data(self) -> int:
-        return self._unhandled_data
+    def __init__(self, source: address.EventSource, event_info: int,
+                 instance_type: address.InstanceType) -> None:
+        self.instance_type = instance_type
+        super().__init__(source, event_info)
 
     @classmethod
     def from_frame(cls, f: frame.ForwardFrame, devicetype: Optional[int] = None,
@@ -1955,66 +1760,28 @@ class UnknownEvent(_Event):
 
 
 class AmbiguousInstanceType(_Event):
+    """An ambiguous event
+
+    A message which is known to be an event using the
+    "Device/Instance" scheme, but the mapping from device and instance
+    to a concrete instance type has not previously been supplied. When
+    this happens the event cannot be decoded at all, because the
+    meaning of the event information depends on the instance type.
+
+    This object has methods to retry decoding using a map of
+    (DeviceShort, InstanceNumber) to InstanceType, or an explicit
+    InstanceType.
     """
-    A message which is known to be an "event" using the "Device/Instance"
-    scheme, but the mapping from device and instance to a concrete instance
-    type has not previously been defined. When this happens the event
-    information cannot be decoded at all, because the meaning of the event
-    information depends on the instance type.
-
-    Mappings of device/instance to event types can be set up using a
-    `device_instance_map.add_type()` call, or use the sequence
-    `DiscoverInstanceTypes()`.
-    """
-
-    def __init__(self, **kwargs: Any) -> None:
-        short_address = kwargs.pop("short_address")
-        if short_address is None:
-            raise ValueError(
-                "'short_address' is required for AmbiguousInstanceType"
-            )
-        instance_number = kwargs.pop("instance_number")
-        if instance_number is None:
-            raise ValueError(
-                "'instance_number' is required for AmbiguousInstanceType"
-            )
-        data = kwargs.pop("data", None)
-        self._unhandled_data: Optional[int] = None
-        super().__init__(
-            short_address=short_address,
-            instance_number=instance_number,
-            data=data,
-        )
-
-    @classmethod
-    def from_event_data(cls, event_data: int) -> type[_Event]:
-        return cls
-
-    def _set_event_data(self, set_data: Optional[int],
-                        set_frame: frame.Frame) -> None:
-        """
-        Even though the event information can't be decoded because the
-        instance type is not known, the information can still be stored into
-        the frame
-        """
-        if set_data is not None:
-            self._unhandled_data = set_data
-            set_frame[9:0] = set_data
-
-    @property
-    def event_data(self) -> Optional[int]:
-        return self._unhandled_data
-
     def retry_decode(
         self, dev_inst_map: command.DITM
     ) -> Optional[_Event]:
         """
-        Tries to decode this ambiguous instance message, using the additional
-        information contained in the provided DeviceInstanceTypeMapper
-        object. This might make it possible to decipher this event message
-        into a specific instance event.
+        Tries to decode this ambiguous instance message, using the
+        additional information contained in the provided DITM
+        dict. This might make it possible to decipher this event
+        message into a specific instance event.
 
-        :param dev_inst_map: A relevant DeviceInstanceTypeMapper object to
+        :param dev_inst_map: A relevant DITM dictionary to
         use, e.g. previously created through scanning and querying devices on
         the same DALI bus
         :return: If the event could be deciphered specifically through the
@@ -2027,3 +1794,10 @@ class AmbiguousInstanceType(_Event):
         if not isinstance(retried, AmbiguousInstanceType):
             return retried
         return None
+
+    def decode_as(self, instance_type: address.InstanceType
+                  ) -> Optional[_Event]:
+        assert isinstance(self.source, address.DeviceShort)
+        ditm = {(self.source.short_address, self.source.instance_number):
+                instance_type}
+        return self.retry_decode(ditm)

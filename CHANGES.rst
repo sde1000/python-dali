@@ -15,6 +15,9 @@ Highlights
 - The way Response classes work has been made more consistent; see
   below.
 
+- The way device Event classes work has been made more consistent with
+  the rest of the library; see below.
+
 - Documentation strings have been added to commands in
   ``dali.device.general``, and a number of response types have been
   fixed.
@@ -174,6 +177,64 @@ The following response classes have been changed:
   ``OptionalNumericResponse``, since they respond with NO when no
   value is written.
 
+Event changes
+~~~~~~~~~~~~~
+
+Control devices can have a number of "instances" that correspond to
+physical inputs or sensors connected to the device. A control device
+with at least one instance is referred to as an "input device".
+
+Event messages are transmitted by input devices to report that an
+event has occurred (for example a button press) or a measurement has
+changed. They carry source information according to one of five
+schemes, described in IEC 62386 Part 103 Table 8. Each scheme provides
+two separate items of information, chosen from: instance type,
+instance number, device short address, device group, instance
+group. The scheme to be used by an instance is configured using the
+``dali.gear.general.SetEventScheme`` instance command.
+
+Prior to this release, Event message instances had five attributes
+corresponding to the five types of information listed in the previous
+paragraph. Given an Event message instance, a program would have to
+check multiple attributes to work out how to dispatch the event.
+
+This release adds event source addressing to the ``dali.address``
+module. ``dali.address.EventSource`` is the base class; there are five
+subclasses ``EventSourceInstance``, ``EventSourceDevice``,
+``EventSourceDeviceInstance``, ``EventSourceDeviceGroup`` and
+``EventSourceInstanceGroup`` corresponding to the five event
+schemes. Instances of these ``EventSource`` objects are hashable, so
+they can be used as keys in dictionaries; programs receiving events
+can just use a dictionary to dispatch the event to the appropriate receiver.
+
+The ``dali.gear.general._Event`` base class for events now just has a
+``source`` attribute indicating the source of the address. The ten
+bits of "event info" from the event message are available as the
+``event_info`` attribute, but clients should not need to access this
+directly: the instance type-specific subclasses should interpret this
+and present it in an instance type-specific way. (For example,
+``dali.device.light.LightEvent`` has an ``illuminance`` attribute, and
+``dali.device.occupancy.OccupancyEvent`` has ``movement``,
+``occupied``, ``repeat`` and ``sensor_type`` attributes as before.)
+
+The "device instance type mapper" used to look up the type of an
+instance when the source uses the "device/instance" scheme (that
+doesn't explicitly include the instance type) is now just a
+dictionary. A compatible implementation remains in
+``dali.device.helpers`` for now, but clients using this event scheme
+are encouraged just to use a dict. A sequence to scan the bus for
+instances and return a suitable dict has been added as
+``dali.device.sequences.AutodiscoverDITM``.
+
+Device power cycle events are now supported, through
+``dali.gear.general.DevicePowerCycleEvent``. These have a completely
+different format to other event messages, so this is not a subclass of
+``_Event`` and does not have a ``source`` attribute. Instead it has
+optional ``group`` and ``short_address`` attributes. Device power
+cycle events are configured using the
+``dali.gear.general.EnablePowerCycleNotification`` and
+``dali.gear.general.DisablePowerCycleNotification`` device commands.
+
 Detailed changes
 ~~~~~~~~~~~~~~~~
 
@@ -231,13 +292,16 @@ Detailed changes
   module with an ``InstanceEventFilter`` attribute. A
   DeprecationWarning will be raised if you pass a module.
 
-- The ``dali.command.DITM`` protocol no longer allows ints to be
-  passed for ``short_address`` and ``instance_number``; pass
+- ``dali.command.DITM`` is a type alias for the dictionary type that
+  can be passed as the ``dev_inst_map`` argument to
+  ``Command.from_frame()``.
+
+- The legacy Device InstanceType Mapper implementation in
+  ``dali.device.helpers.DeviceInstanceTypeMapper`` deprecates passing
+  ints for ``short_address`` and ``instance_number``; pass
   ``dali.address.DeviceShort`` and ``dali.address.InstanceNumber``
-  instead. The implementation in
-  ``dali.device.helpers.DeviceInstanceTypeMapper`` now raises a
-  DeprecationWarning if you pass ints to ``add_type()`` or
-  ``get_type()``.
+  instead. It raises a DeprecationWarning if you pass ints to
+  ``add_type()`` or ``get_type()``.
 
 - ``dali.memory.location.MemoryValue`` implementation detail:
   ``MemoryValue.locations`` is defined to be either a single

@@ -6,11 +6,53 @@ from __future__ import annotations
 
 from typing import NamedTuple, Literal, Optional
 
-from dali import command, frame
+from dali import command, address
 from dali.device import general
 
 # "3" corresponds with "Part 303", as per Table 4 of IEC 62386 part 103
-instance_type = 3
+instance_type = address.InstanceType(3)
+
+
+class OccupancyEventData(NamedTuple):
+    """
+    IEC 62386 part 303 defines several event encodings which may be sent in
+    a single event notification - for example, both "Occupied", "Movement",
+    and "Movement sensor" may be encoded in a single notification. Rather
+    than having one Python class per possible combination, instead a named
+    tuple is used to flag which properties are set for a certain
+    notification.
+
+    * movement: True for "Movement", otherwise False for "No Movement"
+    * occupied: True for "Occupied", otherwise False for "Vacant"
+    * repeat: True if this is a repeated event (interval set by report timer)
+    * sensor_type: Either the literal strings "presence" or "movement"
+    """
+
+    movement: bool
+    occupied: bool
+    repeat: bool = False
+    sensor_type: Literal["presence", "movement"] = "movement"
+
+    def to_event_info(self) -> int:
+        info = 0
+        if self.movement:
+            info = info | 0x1
+        if self.occupied:
+            info = info | 0x2
+        if self.repeat:
+            info = info | 0x4
+        if self.sensor_type == "movement":
+            info = info | 0x8
+        return info
+
+    @classmethod
+    def from_event_info(cls, info: int) -> OccupancyEventData:
+        return cls(movement=(info & 0x1 == 0x1),
+                   occupied=(info & 0x2 == 0x2),
+                   repeat=(info & 0x4 == 0x4),
+                   sensor_type="movement"
+                   if (info & 0x8 == 0x8)
+                   else "presence")
 
 
 class OccupancyEvent(general._Event):
@@ -18,130 +60,42 @@ class OccupancyEvent(general._Event):
     Encodes and decodes messages defined in IEC 62386 part 303
 
     Occupancy Events contain several flags, which must be set during
-    initialisation using the `data` attribute and the `EventData` named tuple.
-
-    For example:
-    ```
-    event = OccupancyEvent(
-        short_address=1,
-        instance_number=2,
-        data=OccupancyEvent.EventData(movement=False, occupied=True),
-    )
-    ```
+    initialisation using the `OccupancyEventData` named tuple.
     """
 
-    class EventData(NamedTuple):
-        """
-        IEC 62386 part 303 defines several event encodings which may be sent in
-        a single event notification - for example, both "Occupied", "Movement",
-        and "Movement sensor" may be encoded in a single notification. Rather
-        than having one Python class per possible combination, instead a named
-        tuple is used to flag which properties are set for a certain
-        notification.
-
-        * movement: True for "Movement", otherwise False for "No Movement"
-        * occupied: True for "Occupied", otherwise False for "Vacant"
-        * repeat: True if this is a repeated event (interval set by report timer)
-        * sensor_type: Either the literal strings "presence" or "movement"
-        """
-
-        movement: bool
-        occupied: bool
-        repeat: bool = False
-        sensor_type: Literal["presence", "movement"] = "movement"
-
     # "3" corresponds with "Part 303", as per Table 4 of IEC 62386 part 103
-    _instance_type = instance_type
+    instance_type = instance_type
 
     # Occupancy events contain some extra information, wrapped in a dataclass
-    _extra_data: EventData
+    event_data: OccupancyEventData
 
-    # Event info is set based on the named tuple passed in as data
-    _event_info = 0
+    def __init__(self, source: address.EventSource, data: OccupancyEventData) -> None:
+        self.event_data = data
+        super().__init__(source, data.to_event_info())
 
     @classmethod
-    def from_event_data(cls, event_data: int) -> Optional[type[OccupancyEvent]]:
-        # Check that the data is valid for an occupancy sensor - only the lowest
-        # 4 bits are used, make sure the high 6 bits are zero
-        if event_data | 0b1111 != 0b1111:
+    def from_event_info(
+            cls, source: address.EventSource, event_info: int
+    ) -> Optional[OccupancyEvent]:
+        if event_info & 0x3f0 != 0:
             return None
-
-        return OccupancyEvent
-
-    @property
-    def event_data(self) -> EventData:
-        return self._extra_data
-
-    def _set_event_data(
-        self, set_data: int | EventData,
-        set_frame: frame.ForwardFrame
-    ) -> None:
-        sensor: Literal["presence", "movement"]
-        if set_data is None:
-            raise ValueError("OccupancyEvent requires 'data' to be set")
-
-        # If data is passed in as an int then it needs to be decoded into
-        # various flags and stored as an EventData named tuple
-        if isinstance(set_data, int):
-            # Bit 0: "movement detected" = 1, "movement not detected" = 0
-            movement = set_data & 0b0001 == 0b0001
-
-            # Bit 1: "occupied" = 1, "vacant" = 0
-            occupied = set_data & 0b0010 == 0b0010
-
-            # Bit 2: "repeat event" = 1, not repeat = 0
-            repeat = set_data & 0b0100 == 0b0100
-
-            # Bit 3: "movement sensor" = 1, "presence sensor" = 0
-            sensor = "movement" if set_data & 0b1000 == 0b1000 else "presence"
-
-            self._extra_data = OccupancyEvent.EventData(
-                movement=movement,
-                occupied=occupied,
-                repeat=repeat,
-                sensor_type=sensor,
-            )
-
-        # If data is already an OccupancyEvent.EventData then just store that
-        elif isinstance(set_data, OccupancyEvent.EventData):
-            self._extra_data = set_data
-
-        else:
-            raise TypeError(
-                "'data' for OccupancyEvent must be either 'int' or "
-                f"'OccupancyEvent.EventData', not: {type(set_data)}"
-            )
-
-        # Encode the extra data bits into the frame
-        # Bit 0: "movement detected" = 1, "movement not detected" = 0
-        set_frame[0] = self._extra_data.movement
-
-        # Bit 1: "occupied" = 1, "vacant" = 0
-        set_frame[1] = self._extra_data.occupied
-
-        # Bit 2: "repeat event" = 1, not repeat = 0
-        set_frame[2] = self._extra_data.repeat
-
-        # Bit 3: "movement sensor" = 1, "presence sensor" = 0
-        set_frame[3] = 1 if self._extra_data.sensor_type == "movement" else 0
+        return cls(source, OccupancyEventData.from_event_info(event_info))
 
     @property
     def movement(self) -> bool:
-        return self._extra_data.movement
+        return self.event_data.movement
 
     @property
     def occupied(self) -> bool:
-        return self._extra_data.occupied
+        return self.event_data.occupied
 
     @property
     def repeat(self) -> bool:
-        return self._extra_data.repeat
+        return self.event_data.repeat
 
     @property
-    # TODO: If Literal is supported then this type hint can be improved
-    # def sensor_type(self) -> Literal["presence", "movement"]:
-    def sensor_type(self) -> str:
-        return self._extra_data.sensor_type
+    def sensor_type(self) -> Literal["presence", "movement"]:
+        return self.event_data.sensor_type
 
 
 ###############################################################################
