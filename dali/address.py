@@ -34,6 +34,7 @@ from __future__ import annotations
 from typing import Optional
 from abc import ABC, abstractmethod
 from collections import defaultdict
+from enum import IntEnum
 from dali.frame import ForwardFrame
 from dali.exceptions import IncompatibleFrame
 
@@ -145,6 +146,9 @@ class GearBroadcast(GearAddress):
     def __str__(self) -> str:
         return "<broadcast (control gear)>"
 
+    def __repr__(self) -> str:
+        return "GearBroadcast()"
+
 
 # Broadcast alias provided for legacy purposes, new code should avoid
 # ambiguity by using either GearBroadcast or DeviceBroadcast
@@ -185,6 +189,9 @@ class DeviceBroadcast(DeviceAddress):
     def __str__(self) -> str:
         return "<broadcast (control device)>"
 
+    def __repr__(self) -> str:
+        return "DeviceBroadcast()"
+
 
 class GearBroadcastUnaddressed(GearAddress):
     """All unaddressed control gear
@@ -222,6 +229,9 @@ class GearBroadcastUnaddressed(GearAddress):
 
     def __str__(self) -> str:
         return "<broadcast unaddressed (control gear)>"
+
+    def __repr__(self) -> str:
+        return "GearBroadcastUnaddressed()"
 
 
 # BroadcastUnaddressed alias provided for legacy purposes, new code should
@@ -267,6 +277,9 @@ class DeviceBroadcastUnaddressed(DeviceAddress):
     def __str__(self) -> str:
         return "<broadcast unaddressed (control device)>"
 
+    def __repr__(self) -> str:
+        return "DeviceBroadcastUnaddressed()"
+
 
 class GearGroup(GearAddress):
     """All control gear that are members of the specified group"""
@@ -306,6 +319,9 @@ class GearGroup(GearAddress):
 
     def __str__(self) -> str:
         return f"<group (control gear) {self._group}>"
+
+    def __repr__(self) -> str:
+        return f"GearGroup({self._group})"
 
 
 # Group alias provided for legacy purposes, new code should avoid ambiguity
@@ -351,6 +367,9 @@ class DeviceGroup(DeviceAddress):
 
     def __str__(self) -> str:
         return f"<group (control device) {self._group}>"
+
+    def __repr__(self) -> str:
+        return f"DeviceGroup({self._group})"
 
 
 class GearShort(GearAddress):
@@ -408,6 +427,9 @@ class GearShort(GearAddress):
 
     def __str__(self) -> str:
         return f"<address (control gear) {self._address}>"
+
+    def __repr__(self) -> str:
+        return f"GearShort({self._address})"
 
 
 # Short alias provided for legacy purposes, new code should avoid ambiguity
@@ -471,6 +493,9 @@ class DeviceShort(DeviceAddress):
     def __str__(self) -> str:
         return f"<address (control device) {self._address}>"
 
+    def __repr__(self) -> str:
+        return f"DeviceShort({self._address})"
+
 
 from_frame = Address.from_frame
 
@@ -531,6 +556,9 @@ class ReservedInstance(Instance):
     def __str__(self) -> str:
         return f"ReservedInstance({self._byte:02x})"
 
+    def __repr__(self) -> str:
+        return f"ReservedInstance({self._byte:02x})"
+
 
 class _AddressedInstance(Instance):
     """An addressed instance byte
@@ -562,7 +590,7 @@ class _AddressedInstance(Instance):
     def value(self) -> int:
         return self._byte & 0x1f
 
-    def __str__(self) -> str:
+    def __repr__(self) -> str:
         return f"{self.__class__.__name__}({self.value})"
 
 
@@ -585,7 +613,7 @@ class _UnaddressedInstance(Instance):
         assert isinstance(inst, _UnaddressedInstance)
         return inst
 
-    def __str__(self) -> str:
+    def __repr__(self) -> str:
         return "{}()".format(self.__class__.__name__)
 
 
@@ -709,3 +737,191 @@ def instance_from_frame(f: ForwardFrame) -> Optional[Instance]:
     elif b == 0xFE:
         return Device()
     return ReservedInstance(b)
+
+
+###############################################################################
+# Event sources
+###############################################################################
+
+
+class EventScheme(IntEnum):
+    """Event Addressing Scheme setting values, as defined in Part 103 Table 8
+    """
+
+    instance = 0         # Instance type and number
+    device = 1           # Short address and instance type
+    device_instance = 2  # Short address and instance number
+    device_group = 3     # Device group and instance type
+    instance_group = 4   # Instance group and instance type
+
+
+class EventSource(ABC):
+    scheme: EventScheme
+    _data: int  # bits 23:10 of a 24-bit frame
+    __match_args__ = ("scheme", "data")  # mollify mypy for __repr__
+
+    @abstractmethod
+    def __init__(self) -> None:
+        ...
+
+    def add_to_frame(self, f: ForwardFrame) -> None:
+        if len(f) != 24:
+            raise _bad_frame_length
+        f[23:10] = self._data
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, EventSource) and other._data == self._data
+
+    def __hash__(self) -> int:
+        return hash(self._data)
+
+    @classmethod
+    def from_frame(cls, f: ForwardFrame) -> Optional[EventSource]:
+        if len(f) != 24:
+            return None
+        if f[16]:
+            return None
+        if f[23]:
+            if not f[22] and not f[15]:
+                return EventSourceDeviceGroup(
+                    device_group=DeviceGroup(f[21:17]),
+                    instance_type=InstanceType(f[14:10]))
+            elif not f[22] and f[15]:
+                return EventSourceInstance(
+                    instance_type=InstanceType(f[21:17]),
+                    instance_number=InstanceNumber(f[14:10]))
+            elif f[22] and not f[15]:
+                return EventSourceInstanceGroup(
+                    instance_group=InstanceGroup(f[21:17]),
+                    instance_type=InstanceType(f[14:10]))
+            # Note: f[22] and f[15] indicates a device power cycle event,
+            # but those are decoded separately.
+        else:
+            # 1, 2
+            if f[15]:
+                return EventSourceDeviceInstance(
+                    short_address=DeviceShort(f[22:17]),
+                    instance_number=InstanceNumber(f[14:10]))
+            else:
+                return EventSourceDevice(
+                    short_address=DeviceShort(f[22:17]),
+                    instance_type=InstanceType(f[14:10]))
+        return None
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(" \
+            f"{getattr(self, self.__match_args__[0])!r}, " \
+            f"{getattr(self, self.__match_args__[1])!r})"
+
+
+class EventSourceInstance(EventSource):
+    scheme = EventScheme.instance
+    __match_args__ = ("instance_number", "instance_type")
+
+    def __init__(self, instance_number: InstanceNumber,
+                 instance_type: InstanceType) -> None:
+        self._data = 0b10000000100000 \
+            | (instance_type.value << 7) \
+            | instance_number.value
+
+    @property
+    def instance_number(self) -> InstanceNumber:
+        return InstanceNumber(self._data & 0x1f)
+
+    @property
+    def instance_type(self) -> InstanceType:
+        return InstanceType((self._data >> 7) & 0x1f)
+
+    def __str__(self) -> str:
+        return f"<instance {self.instance_number.value} " \
+            f"[type {self.instance_type.value}]>"
+
+
+class EventSourceDevice(EventSource):
+    scheme = EventScheme.device
+    __match_args__ = ("short_address", "instance_type")
+
+    def __init__(self, short_address: DeviceShort,
+                 instance_type: InstanceType) -> None:
+        self._data = (short_address.address << 7) | instance_type.value
+
+    @property
+    def short_address(self) -> DeviceShort:
+        return DeviceShort(self._data >> 7)
+
+    @property
+    def instance_type(self) -> InstanceType:
+        return InstanceType(self._data & 0x1f)
+
+    def __str__(self) -> str:
+        return f"<short address {self.short_address.address} " \
+            f"[type {self.instance_type.value}]>"
+
+
+class EventSourceDeviceInstance(EventSource):
+    scheme = EventScheme.device_instance
+    __match_args__ = ("short_address", "instance_number")
+
+    def __init__(self, short_address: DeviceShort,
+                 instance_number: InstanceNumber) -> None:
+        self._data = 0b00000000100000 \
+            | (short_address.address << 7) \
+            | instance_number.value
+
+    @property
+    def short_address(self) -> DeviceShort:
+        return DeviceShort(self._data >> 7)
+
+    @property
+    def instance_number(self) -> InstanceNumber:
+        return InstanceNumber(self._data & 0x1f)
+
+    def __str__(self) -> str:
+        return f"<short address {self.short_address.address}, " \
+            f"instance {self.instance_number.value}>"
+
+
+class EventSourceDeviceGroup(EventSource):
+    scheme = EventScheme.device_group
+    __match_args__ = ("device_group", "instance_type")
+
+    def __init__(self, device_group: DeviceGroup,
+                 instance_type: InstanceType) -> None:
+        self._data = 0b10000000000000 \
+            | (device_group.group << 7) \
+            | instance_type.value
+
+    @property
+    def device_group(self) -> DeviceGroup:
+        return DeviceGroup((self._data >> 7) & 0x1f)
+
+    @property
+    def instance_type(self) -> InstanceType:
+        return InstanceType(self._data & 0x1f)
+
+    def __str__(self) -> str:
+        return f"<device group {self.device_group.group} " \
+            f"[type {self.instance_type.value}]>"
+
+
+class EventSourceInstanceGroup(EventSource):
+    scheme = EventScheme.instance_group
+    __match_args__ = ("instance_group", "instance_type")
+
+    def __init__(self, instance_group: InstanceGroup,
+                 instance_type: InstanceType) -> None:
+        self._data = 0b11000000000000 \
+            | (instance_group.value << 7) \
+            | instance_type.value
+
+    @property
+    def instance_group(self) -> InstanceGroup:
+        return InstanceGroup((self._data >> 7) & 0x1f)
+
+    @property
+    def instance_type(self) -> InstanceType:
+        return InstanceType(self._data & 0x1f)
+
+    def __str__(self) -> str:
+        return f"<instance group {self.instance_group.value} " \
+            f"[type {self.instance_type.value}]>"

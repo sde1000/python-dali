@@ -247,7 +247,7 @@ def test_instance_abc() -> None:
         address._UnaddressedInstance()
 
 
-def test_match_args() -> None:
+def test_address_match_args() -> None:
     match address.GearShort(12):
         case address.GearShort(a):
             assert a == 12
@@ -272,6 +272,8 @@ def test_match_args() -> None:
         case _:
             pytest.fail("DeviceGroup did not match")
 
+
+def test_instance_match_args() -> None:
     match address.ReservedInstance(0xf8):
         case address.ReservedInstance(a):
             assert a == 0xf8
@@ -285,3 +287,94 @@ def test_match_args() -> None:
             pytest.fail("InstanceNumber matched InstanceGroup")
         case _:
             pytest.fail("InstanceGroup did not match")
+
+
+def test_event_source_roundtrip() -> None:
+    seen_schemes: set[address.EventScheme] = set()
+    for data in range(0x4000):
+        orig_frame = frame.ForwardFrame(24, data << 10)
+        source = address.EventSource.from_frame(orig_frame)
+        if source:
+            seen_schemes.add(source.scheme)
+            new_frame = frame.ForwardFrame(24)
+            source.add_to_frame(new_frame)
+            assert new_frame[23:10] == orig_frame[23:10]
+    assert len(seen_schemes) == 5
+
+
+def test_event_source_equality() -> None:
+    assert address.EventSourceInstanceGroup(
+        address.InstanceGroup(0), address.InstanceType(5)) \
+        == address.EventSourceInstanceGroup(
+            address.InstanceGroup(0), address.InstanceType(5))
+    assert address.EventSourceInstance(
+        address.InstanceNumber(5), address.InstanceType(6)) \
+        != address.EventSourceDeviceGroup(
+            address.DeviceGroup(6), address.InstanceType(5))
+
+
+def test_event_source_hashability() -> None:
+    sources: set[address.EventSource] = set()
+    for data in range(0x4000):
+        source = address.EventSource.from_frame(
+            frame.ForwardFrame(24, data << 10))
+        if source:
+            sources.add(source)
+
+    assert len(sources) == (pow(2, 11) * 2) + (pow(2, 10) * 3)
+
+
+def test_event_source_abc() -> None:
+    with pytest.raises(TypeError):
+        address.EventSource()  # type: ignore[abstract]
+
+
+def test_event_source_match_args() -> None:
+    match address.EventSourceInstance(
+            address.InstanceNumber(1), address.InstanceType(2)):
+        case address.EventSourceInstance(i_num, i_type):
+            assert i_num == address.InstanceNumber(1)
+            assert i_type == address.InstanceType(2)
+        case _:
+            pytest.fail("EventSourceInstance did not match")
+
+    match address.EventSourceInstance(
+            address.InstanceNumber(2), address.InstanceType(3)):
+        case address.EventSourceInstance(
+                address.InstanceNumber(a), address.InstanceType(b)):
+            assert a == 2
+            assert b == 3
+        case _:
+            pytest.fail("EventSourceInstance did not match [int extract]")
+
+    match address.EventSourceDevice(
+            address.DeviceShort(1), address.InstanceType(2)):
+        case address.EventSourceDevice(ds, i_type):
+            assert ds == address.DeviceShort(1)
+            assert i_type == address.InstanceType(2)
+        case _:
+            pytest.fail("EventSourceDevice did not match")
+
+    match address.EventSourceDeviceInstance(
+            address.DeviceShort(1), address.InstanceNumber(2)):
+        case address.EventSourceDeviceInstance(ds, i_num):
+            assert ds == address.DeviceShort(1)
+            assert i_num == address.InstanceNumber(2)
+        case _:
+            pytest.fail("EventSourceDeviceInstance did not match")
+
+    match address.EventSourceDeviceGroup(
+            address.DeviceGroup(1), address.InstanceType(2)):
+        case address.EventSourceDeviceGroup(dg, i_type):
+            assert dg == address.DeviceGroup(1)
+            assert i_type == address.InstanceType(2)
+        case _:
+            pytest.fail("EventSourceDeviceGroup did not match")
+
+    match address.EventSourceInstanceGroup(
+            address.InstanceGroup(1), address.InstanceType(2)):
+        case address.EventSourceInstanceGroup(i_group, i_type):
+            assert i_group == address.InstanceGroup(1)
+            assert i_type == address.InstanceType(2)
+        case _:
+            pytest.fail("EventSourceInstanceGroup did not match")
