@@ -97,6 +97,7 @@ def test_an_alarm_that_came_and_went_is_still_visible() -> None:
     event = general_sensor._GeneralSensorEvent.from_event_info(
         EventSourceDevice(DeviceShort(3), instance_type), 0b00001110)
 
+    assert isinstance(event, GeneralSensorAlarmEvent)
     assert event.event_data.alarm0 == AlarmState(activated=False, changed=True)
     assert 0 not in event.active_alarms
     assert 0 in event.changed_alarms
@@ -111,6 +112,7 @@ def test_every_alarm_is_reported_whether_or_not_it_exists() -> None:
     event = general_sensor._GeneralSensorEvent.from_event_info(
         EventSourceDevice(DeviceShort(3), instance_type), 0b00000011)
 
+    assert isinstance(event, GeneralSensorAlarmEvent)
     assert len(event.event_data) == 4
     assert event.event_data.alarm2 == AlarmState(activated=False, changed=False)
     assert event.event_data.alarm3 == AlarmState(activated=False, changed=False)
