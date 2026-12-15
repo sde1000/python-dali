@@ -41,6 +41,12 @@ def _test_pattern() -> Iterable[
     # Control devices, events for occupancy sensors (part 303)
     for e in range(16):
         yield 24, (0x86, 0xFC, e), None
+    # Control devices, alarm events for general sensors (part 306). The
+    # measurement events are already covered by the 0xFE middle byte above,
+    # which sets bit 9 of the event information; an alarm needs bits 9 and 8
+    # both clear, which only a 0xFC middle byte gives.
+    for e in range(16):
+        yield 24, (0x8C, 0xFC, e), None
     # Firmware transfer, addressed commands (including unknown opcodes)
     for a in (0x00, 0x02, 0x7E, 0xFC, 0xFE):
         for o in range(0, 0x100):

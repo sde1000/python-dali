@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import NamedTuple, Optional
 from enum import IntEnum
 
 from dali import command, address
@@ -192,18 +192,96 @@ class QuantityName(IntEnum):
     PEOPLE_COUNTER = 60
 
 
-class GeneralSensorEvent(general._Event):
+class AlarmState(NamedTuple):
+    """The state of one of the four alarms an alarm event reports.
+
+    * activated: the current value of "alarmIsActivated[n]"
+    * changed: the alarm has changed at least once since the last alarm
+      event was transmitted
+
+    The pair is a level and an edge. An alarm that activated and cleared
+    again between two transmissions arrives with activated False and
+    changed True, so a receiver that reads only 'activated' sees nothing
+    happen.
+    """
+
+    activated: bool
+    changed: bool
+
+
+class AlarmEventData(NamedTuple):
+    """The four alarm states an alarm event carries, in order.
+
+    Part 306 Table 1 gives each alarm a two-bit field and forms the event
+    information by OR-ing the four together, so one event message reports
+    all four alarms whether or not anything happened to them.
+
+    An alarm the device does not implement, or that is disabled, reports
+    as not activated and not changed - which is indistinguishable from one
+    that is simply quiet. These four states are not evidence that four
+    alarms exist.
+    """
+
+    alarm0: AlarmState
+    alarm1: AlarmState
+    alarm2: AlarmState
+    alarm3: AlarmState
+
+    def to_event_info(self) -> int:
+        info = 0
+        for index, alarm in enumerate(self):
+            if alarm.activated:
+                info = info | (1 << (2 * index))
+            if alarm.changed:
+                info = info | (1 << (2 * index + 1))
+        return info
+
+    @classmethod
+    def from_event_info(cls, info: int) -> AlarmEventData:
+        return cls(*(AlarmState(activated=bool(info & (1 << (2 * index))),
+                                changed=bool(info & (1 << (2 * index + 1))))
+                     for index in range(4)))
+
+
+class _GeneralSensorEvent(general._Event):
+    """Base for Part 306 events; decodes the instance type for both of them.
+
+    Part 306 sends two kinds of event message down one instance type, told
+    apart by the top two bits of the event information (Table 1):
+
+      bit 9 set            a measured value report
+      bits 9 and 8 clear   an alarm event
+      bit 9 clear, 8 set   reserved
+
+    This class, rather than either concrete one, is what gets registered
+    as the decoder for the instance type, because '_Event' keeps the first
+    subclass that declares one.
+    """
+
+    instance_type = instance_type
+
+    @classmethod
+    def from_event_info(
+            cls, source: address.EventSource, event_info: int
+    ) -> Optional[_GeneralSensorEvent]:
+        if event_info & 0x200:
+            return GeneralSensorEvent(source, event_info & 0x1ff)
+        if event_info & 0x100:
+            # 0b01xxxxxxxx is reserved; refusing it leaves 'from_frame' to
+            # decode the message as an UnknownEvent, so it still reaches the
+            # application rather than being guessed at or dropped
+            return None
+        return GeneralSensorAlarmEvent(
+            source, AlarmEventData.from_event_info(event_info))
+
+
+class GeneralSensorEvent(_GeneralSensorEvent):
     """A Part 306 measured-value event
 
     The measurement is encoded as the least-significant nine bits of
     the 10-bit event information. The top bit of the event information
     must be set.
-
-    XXX Question for someone with a copy of Part 306: what does the
-    top bit being clear mean?
     """
-
-    instance_type = instance_type
 
     def __init__(self, source: address.EventSource, measurement: int) -> None:
         if measurement < 0 or measurement > 0x1ff:
@@ -211,19 +289,55 @@ class GeneralSensorEvent(general._Event):
         self.measured_value = measurement
         super().__init__(source, measurement | 0x200)
 
-    @classmethod
-    def from_event_info(
-            cls, source: address.EventSource, event_info: int
-    ) -> Optional[GeneralSensorEvent]:
-        if event_info & 0x200:
-            return cls(source, event_info & 0x1ff)
-        return None
+
+class GeneralSensorAlarmEvent(_GeneralSensorEvent):
+    """A Part 306 alarm event
+
+    Reports the state of all four alarms. Whether a given alarm is a high
+    or a low limit is "alarmType", which is configuration read from the
+    device and is not carried in the event.
+    """
+
+    event_data: AlarmEventData
+
+    def __init__(self, source: address.EventSource,
+                 data: AlarmEventData) -> None:
+        self.event_data = data
+        super().__init__(source, data.to_event_info())
+
+    @property
+    def active_alarms(self) -> tuple[int, ...]:
+        """The numbers of the alarms currently activated."""
+        return tuple(number for number, alarm in enumerate(self.event_data)
+                     if alarm.activated)
+
+    @property
+    def changed_alarms(self) -> tuple[int, ...]:
+        """The numbers of the alarms that changed since the last alarm event.
+
+        Includes an alarm that activated and cleared again in between, which
+        is the case 'active_alarms' cannot show.
+        """
+        return tuple(number for number, alarm in enumerate(self.event_data)
+                     if alarm.changed)
 
 
 class InstanceEventFilter(general.InstanceEventFilter):
-    """Part 306 event filters."""
+    """Part 306 event filters, from Part 306 Table 2.
 
-    measured_value = 0x01
+    Only 'measured_value' is enabled by default; every alarm bit defaults
+    to disabled, so a device sends no alarm event until it is told to.
+    """
+
+    measured_value = 0x001
+    alarm0_activated = 0x002
+    alarm0_deactivated = 0x004
+    alarm1_activated = 0x008
+    alarm1_deactivated = 0x010
+    alarm2_activated = 0x020
+    alarm2_deactivated = 0x040
+    alarm3_activated = 0x080
+    alarm3_deactivated = 0x100
 
 
 class QueryMeasurementVariable(general._StandardInstanceCommand):
