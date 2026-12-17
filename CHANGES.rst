@@ -18,9 +18,8 @@ Highlights
 - The way device Event classes work has been made more consistent with
   the rest of the library; see below.
 
-- Documentation strings have been added to commands in
-  ``dali.device.general``, and a number of response types have been
-  fixed.
+- Firmware updates using 32-bit frames according to Part 105 are now
+  supported
 
 - Passing ``int`` as an address as a shorthand for
   ``address.GearShort`` or ``address.DeviceShort`` is now deprecated;
@@ -235,21 +234,6 @@ cycle events are configured using the
 ``dali.gear.general.EnablePowerCycleNotification`` and
 ``dali.gear.general.DisablePowerCycleNotification`` device commands.
 
-Part 306 alarm events are now decoded. Part 306 sends two kinds of event
-message down one instance type, told apart by the top two bits of the
-event information: bit 9 set is a measured value report, bits 9 and 8
-both clear is an alarm, and bit 9 clear with bit 8 set is reserved.
-``dali.device.general_sensor.GeneralSensorAlarmEvent`` carries the state
-of all four alarms as an ``AlarmEventData`` named tuple of ``AlarmState``
-pairs; each pair is a level (``activated``) and an edge (``changed``), so
-an alarm that activated and cleared again between two transmissions is
-still visible. The instance type is now decoded by a dispatching base
-class, ``_GeneralSensorEvent``, rather than by the measurement event
-class itself. ``general_sensor.InstanceEventFilter`` gains the eight
-alarm enable bits from Part 306 Table 2; only the measured value report
-is enabled by default, so without them there was no way to ask a device
-for an alarm event at all.
-
 Detailed changes
 ~~~~~~~~~~~~~~~~
 
@@ -389,6 +373,21 @@ Detailed changes
   bus units supporting firmware transfer. These have not been run
   against hardware that accepts a firmware image; check them against
   the firmware update documentation for your product before use.
+
+- ``dali.device.general_sensor`` now supports Part 306 alarm
+  events. Part 306 instances use the top two bits of the event
+  information to distinguish between measurements and alarm events:
+  bit 9 set is a measured value report, bits 9 and 8 both clear is an
+  alarm event, and bit 9 clear with bit 8 set is reserved.
+  ``dali.device.general_sensor.GeneralSensorAlarmEvent`` carries the
+  state of all four alarms as an ``AlarmEventData`` named tuple of
+  ``AlarmState`` pairs; each pair is a level (``activated``) and an
+  edge (``changed``), so an alarm that activated and cleared again
+  between two transmissions is still
+  visible. ``general_sensor.InstanceEventFilter`` gains the eight
+  alarm enable bits from Part 306 Table 2; only the measured value
+  report is enabled by default, so without them there was no way to
+  ask a device for an alarm event at all.
 
 .. _dali-drivers: https://github.com/sde1000/dali-drivers
 

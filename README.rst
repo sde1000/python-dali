@@ -93,11 +93,11 @@ Library structure
 
   - ``exceptions`` - DALI related exceptions
 
-  - ``firmware.general`` - Commands from part 105, in 32-bit frames;
-    not stable
+  - ``firmware`` - DALI firmware updates as defined in IEC 62386; not stable
 
-  - ``firmware.sequences`` - Packaged sequences for transferring a
-    firmware image; not stable
+    - ``general`` - Commands from part 105, in 32-bit frames
+
+    - ``sequences`` - Packaged sequences for transferring a firmware image
 
   - ``frame`` - Forward and backward frames; stable
 
