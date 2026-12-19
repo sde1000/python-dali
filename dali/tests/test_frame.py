@@ -160,6 +160,15 @@ class TestFrame(unittest.TestCase):
             str(frame.Frame(123, 0x12345)),
             str)
 
+    def test_hashable(self) -> None:
+        """frame objects can be used in sets and dicts"""
+        s = set()
+        s.add(frame.Frame(16, 12))
+        s.add(frame.Frame(24, 12))
+        s.add(frame.Frame(24, 14))
+        s.add(frame.Frame(16, 12))
+        self.assertEqual(len(s), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

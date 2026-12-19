@@ -62,6 +62,9 @@ class Frame:
         except Exception:
             return True
 
+    def __hash__(self) -> int:
+        return hash((self._bits, self._data))
+
     def _readslice(self, key: slice) -> tuple[int, int]:
         """Check that a slice is valid, return indices
 
