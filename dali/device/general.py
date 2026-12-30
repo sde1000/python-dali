@@ -1697,8 +1697,8 @@ class _Event(command.Command):
                 # This source type is the only one with no instance_type;
                 # look it up in the DITM if one is provided.
                 if dev_inst_map:
-                    instance_type = dev_inst_map[
-                        (source.short_address, source.instance_number)]
+                    instance_type = dev_inst_map.get(
+                        (source.short_address, source.instance_number))
                 else:
                     instance_type = None
             case (address.EventSourceInstance()
@@ -1797,7 +1797,7 @@ class AmbiguousInstanceType(_Event):
 
     def decode_as(self, instance_type: address.InstanceType
                   ) -> Optional[_Event]:
-        assert isinstance(self.source, address.DeviceShort)
+        assert isinstance(self.source, address.EventSourceDeviceInstance)
         ditm = {(self.source.short_address, self.source.instance_number):
                 instance_type}
         return self.retry_decode(ditm)
