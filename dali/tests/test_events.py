@@ -275,6 +275,33 @@ def test_event_decode_retry() -> None:
     assert retry.source == source
 
 
+def test_event_dev_inst_map_missing_entry_is_ambiguous() -> None:
+    # A map that knows other devices but not this one must not raise
+    # KeyError; the event is simply ambiguous, as with no map at all.
+    device_instance_map = {
+        (DeviceShort(2), InstanceNumber(1)): pushbutton.instance_type,
+    }
+
+    dev_inst_frame = ForwardFrame(24, data=0b000000101000010000000010)
+    decode_cmd = Command.from_frame(
+        dev_inst_frame, dev_inst_map=device_instance_map
+    )
+
+    assert isinstance(decode_cmd, AmbiguousInstanceType)
+    assert decode_cmd.retry_decode(device_instance_map) is None
+
+
+def test_event_decode_as() -> None:
+    dev_inst_frame = ForwardFrame(24, data=0b000000101000010000000010)
+    decode_cmd = Command.from_frame(dev_inst_frame)
+
+    assert isinstance(decode_cmd, AmbiguousInstanceType)
+    decoded = decode_cmd.decode_as(pushbutton.instance_type)
+    assert isinstance(decoded, pushbutton.ShortPress)
+    assert decoded.source == EventSourceDeviceInstance(
+        DeviceShort(1), InstanceNumber(1))
+
+
 def test_event_scheme_response_good() -> None:
     rsp = QueryEventSchemeResponse(BackwardFrame(0))
     assert rsp.value == EventScheme.instance
